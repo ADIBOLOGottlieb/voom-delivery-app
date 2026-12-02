@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -118,14 +119,30 @@ class DeliveryFlowTest extends TestCase
             ->assertJsonPath('data.0.pickup.lat', 6.1375)
             ->assertJsonPath('data.0.dropoff.contact_phone', '+22893000000');
 
-        $this->postJson("/api/v1/courier/deliveries/{$id}/status", ['status' => 'delivered'])
-            ->assertUnprocessable();
+        $signature = $this->signatureDataUrl();
+        $this->postJson("/api/v1/courier/deliveries/{$id}/status", [
+            'status' => 'delivered',
+            'signature' => $signature,
+        ])->assertUnprocessable()->assertJsonValidationErrors('status');
         $this->postJson("/api/v1/courier/deliveries/{$id}/status", ['status' => 'picked_up'])
             ->assertOk()->assertJsonPath('data.status', 'picked_up');
         $this->postJson("/api/v1/courier/deliveries/{$id}/status", ['status' => 'delivered'])
-            ->assertOk()->assertJsonPath('data.status', 'delivered');
+            ->assertUnprocessable()->assertJsonValidationErrors('signature');
+        $this->postJson("/api/v1/courier/deliveries/{$id}/status", [
+            'status' => 'delivered',
+            'signature' => $signature,
+        ])->assertOk()->assertJsonPath('data.status', 'delivered');
 
         $this->getJson('/api/v1/courier/deliveries?scope=history')->assertJsonCount(1, 'data');
+    }
+
+    private function signatureDataUrl(): string
+    {
+        $image = UploadedFile::fake()->image('signature.png');
+        $contents = file_get_contents($image->getRealPath());
+        $this->assertNotFalse($contents);
+
+        return 'data:image/png;base64,'.base64_encode($contents);
     }
 
     public function test_access_is_isolated_between_users_and_roles(): void
@@ -169,6 +186,98 @@ class DeliveryFlowTest extends TestCase
         $response->assertJsonPath('data.items_amount', 2400)
             ->assertJsonPath('data.pickup.address', 'Marché');
         $this->assertSame(2400 + $response->json('data.delivery_fee'), $response->json('data.total_amount'));
+    }
+
+    public function test_marketplace_cart_creates_one_delivery_with_multiple_products_from_the_same_vendor(): void
+    {
+        $products = collect([
+            ['name' => 'Tomates', 'price' => 800],
+            ['name' => 'Oignons', 'price' => 500],
+        ])->map(fn (array $item) => Product::create([
+            'category' => 'agro',
+            ...$item,
+            'vendor_name' => 'Marché de Bè',
+            'vendor_phone' => '+22890000000',
+            'pickup_address' => 'Marché de Bè',
+            'pickup_lat' => 6.13,
+            'pickup_lng' => 1.22,
+            'is_active' => true,
+        ]));
+
+        Sanctum::actingAs(User::factory()->create());
+        $payload = $this->deliveryPayload([
+            'items' => [
+                ['product_id' => $products[0]->id, 'quantity' => 2],
+                ['product_id' => $products[1]->id, 'quantity' => 3],
+            ],
+        ]);
+        unset($payload['pickup_address'], $payload['pickup_lat'], $payload['pickup_lng']);
+
+        $response = $this->postJson('/api/v1/deliveries', $payload)->assertCreated()
+            ->assertJsonPath('data.items_amount', 3100)
+            ->assertJsonPath('data.pickup.address', 'Marché de Bè')
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonPath('data.items.0.quantity', 2)
+            ->assertJsonPath('data.items.1.unit_price', 500);
+
+        $this->assertSame(2, DB::table('delivery_items')
+            ->where('delivery_id', $response->json('data.id'))->count());
+    }
+
+    public function test_marketplace_cart_rejects_products_from_different_pickup_points(): void
+    {
+        $products = collect([
+            ['name' => 'Tomates', 'pickup_address' => 'Marché de Bè'],
+            ['name' => 'Riz', 'pickup_address' => 'Marché Adawlato'],
+        ])->map(fn (array $item) => Product::create([
+            'category' => 'agro',
+            'name' => $item['name'],
+            'price' => 500,
+            'vendor_name' => $item['pickup_address'],
+            'pickup_address' => $item['pickup_address'],
+            'pickup_lat' => $item['pickup_address'] === 'Marché de Bè' ? 6.13 : 6.12,
+            'pickup_lng' => 1.22,
+            'is_active' => true,
+        ]));
+
+        Sanctum::actingAs(User::factory()->create());
+        $payload = $this->deliveryPayload([
+            'items' => [
+                ['product_id' => $products[0]->id, 'quantity' => 1],
+                ['product_id' => $products[1]->id, 'quantity' => 1],
+            ],
+        ]);
+        unset($payload['pickup_address'], $payload['pickup_lat'], $payload['pickup_lng']);
+
+        $this->postJson('/api/v1/deliveries', $payload)->assertUnprocessable()
+            ->assertJsonPath('errors.items.0', 'Les articles d’une commande doivent venir du même vendeur.');
+    }
+
+    public function test_marketplace_order_rejects_mixed_single_product_and_cart_payloads(): void
+    {
+        $product = Product::create([
+            'category' => 'agro',
+            'name' => 'Tomates',
+            'price' => 800,
+            'vendor_name' => 'Marché de Bè',
+            'pickup_address' => 'Marché de Bè',
+            'pickup_lat' => 6.13,
+            'pickup_lng' => 1.22,
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs(User::factory()->create());
+        $payload = $this->deliveryPayload([
+            'product_id' => $product->id,
+            'quantity' => 1,
+            'items' => [['product_id' => $product->id, 'quantity' => 2]],
+        ]);
+        unset($payload['pickup_address'], $payload['pickup_lat'], $payload['pickup_lng']);
+
+        $this->postJson('/api/v1/deliveries', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('product_id');
+        $this->assertSame(0, Delivery::count());
     }
 
     public function test_admin_pages_render(): void

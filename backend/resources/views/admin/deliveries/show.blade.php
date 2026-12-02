@@ -62,7 +62,14 @@
                 <h2 class="font-semibold mb-3">Détails</h2>
                 <dl class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
                     <dt class="text-gray-500">Client</dt><dd>{{ $delivery->client->name }} · {{ $delivery->client->phone_number }}</dd>
-                    @if ($delivery->product)
+                    @if ($delivery->productItems->isNotEmpty())
+                        <dt class="text-gray-500">Articles</dt>
+                        <dd>
+                            @foreach ($delivery->productItems as $item)
+                                <div>{{ $item->pivot->quantity }} × {{ $item->pivot->product_name }} · {{ number_format($item->pivot->unit_price, 0, ',', ' ') }} FCFA</div>
+                            @endforeach
+                        </dd>
+                    @elseif ($delivery->product)
                         <dt class="text-gray-500">Produit</dt><dd>{{ $delivery->quantity }} × {{ $delivery->product->name }}</dd>
                     @endif
                     <dt class="text-gray-500">Description</dt><dd>{{ $delivery->package_description ?: '—' }}</dd>

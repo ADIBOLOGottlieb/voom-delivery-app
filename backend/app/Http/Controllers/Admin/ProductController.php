@@ -105,7 +105,8 @@ class ProductController extends Controller
     public function destroy(Product $product): RedirectResponse
     {
         // Les produits déjà commandés restent liés aux livraisons : on les désactive plutôt que de les supprimer.
-        if ($product->getConnection()->table('deliveries')->where('product_id', $product->id)->exists()) {
+        if ($product->getConnection()->table('deliveries')->where('product_id', $product->id)->exists()
+            || $product->getConnection()->table('delivery_items')->where('product_id', $product->id)->exists()) {
             $product->update(['is_active' => false]);
 
             return back()->with('success', 'Déjà commandé : désactivé au lieu d\'être supprimé.');

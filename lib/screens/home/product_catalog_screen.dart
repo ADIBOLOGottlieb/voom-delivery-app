@@ -16,10 +16,13 @@ import 'delivery_detail_screen.dart';
 import 'new_delivery_screen.dart';
 
 enum ProductCategory {
-  shopping('shopping', 'Shopping', AppColors.primary, AppColors.onPrimary, Icons.shopping_bag),
-  agro('agro', 'Courses alimentaires', AppColors.success, AppColors.background, Icons.shopping_basket);
+  shopping('shopping', 'Shopping', AppColors.primary, AppColors.onPrimary,
+      Icons.shopping_bag),
+  agro('agro', 'Courses alimentaires', AppColors.success, AppColors.background,
+      Icons.shopping_basket);
 
-  const ProductCategory(this.value, this.label, this.color, this.onColor, this.icon);
+  const ProductCategory(
+      this.value, this.label, this.color, this.onColor, this.icon);
   final String value;
   final String label;
   final Color color;
@@ -36,26 +39,18 @@ class _Tab {
   final bool others;
   final bool packs;
 
-  const _Tab(this.label, this.icon, {this.subcategoryId, this.others = false, this.packs = false});
+  const _Tab(this.label, this.icon,
+      {this.subcategoryId, this.others = false, this.packs = false});
 }
 
-/// Ouvre la fiche d'un produit puis, si le client commande, le formulaire de livraison.
-Future<void> showProductSheet(BuildContext context, Product product, {Color color = AppColors.primary}) async {
-  final quantity = await showModalBottomSheet<int>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => _ProductSheet(product: product),
-  );
-  if (quantity == null || !context.mounted) return;
-
-  final created = await Navigator.of(context).push<Delivery>(
-    MaterialPageRoute(builder: (_) => NewDeliveryScreen(product: product, quantity: quantity)),
-  );
-  if (created != null && context.mounted) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => DeliveryDetailScreen(deliveryId: created.id)));
-  }
-}
+/// Ouvre la fiche produit et retourne la quantité à ajouter au panier.
+Future<int?> showProductSheet(BuildContext context, Product product) async =>
+    showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ProductSheet(product: product),
+    );
 
 /// Catalogue de la marketplace (produits et packs gérés par l'admin).
 /// Agroalimentaire : onglets verticaux par sous-catégorie.
@@ -78,6 +73,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   late Future<List<Product>> _products;
   String _search = '';
   Timer? _debounce;
+  Map<int, ProductOrderItem> _cart = {};
 
   bool get _vertical => widget.category == ProductCategory.agro;
 
@@ -98,16 +94,22 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
     if (_tabsLoading || _tabsLoaded) return;
     _tabsLoading = true;
     try {
-      final tabs = await context.read<DeliveryService>().subcategories(widget.category.value);
+      final tabs = await context
+          .read<DeliveryService>()
+          .subcategories(widget.category.value);
       if (!mounted) return;
       setState(() {
         _tabsLoaded = true;
         // Sous-onglets nommés par l'admin, « Autres produits », puis « Packs » en dernier.
         _tabs = [
           const _Tab('Tout', Icons.apps),
-          for (final s in tabs.subcategories) _Tab(s.name, _iconFor(s.name), subcategoryId: s.id),
-          if (tabs.hasOthers) const _Tab('Autres produits', Icons.more_horiz_rounded, others: true),
-          if (tabs.hasPacks) const _Tab('Packs', Icons.card_giftcard, packs: true),
+          for (final s in tabs.subcategories)
+            _Tab(s.name, _iconFor(s.name), subcategoryId: s.id),
+          if (tabs.hasOthers)
+            const _Tab('Autres produits', Icons.more_horiz_rounded,
+                others: true),
+          if (tabs.hasPacks)
+            const _Tab('Packs', Icons.card_giftcard, packs: true),
         ];
       });
     } catch (_) {
@@ -147,16 +149,93 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   /// Icône devinée à partir du nom choisi par l'admin.
   static IconData _iconFor(String name) {
     final n = name.toLowerCase();
-    if (n.contains('poisson') || n.contains('mer')) return Icons.set_meal;
-    if (n.contains('viande') || n.contains('volaille')) return Icons.kebab_dining;
-    if (n.contains('conserve')) return Icons.inventory_2;
-    if (n.contains('céréal') || n.contains('grain') || n.contains('riz')) return Icons.grass;
-    if (n.contains('légume')) return Icons.eco;
-    if (n.contains('tubercule') || n.contains('igname')) return Icons.spa;
-    if (n.contains('fruit')) return Icons.local_florist;
-    if (n.contains('œuf')) return Icons.egg_alt;
-    if (n.contains('huile') || n.contains('transform')) return Icons.water_drop;
+    if (n.contains('poisson') || n.contains('mer')) {
+      return Icons.set_meal;
+    }
+    if (n.contains('viande') ||
+        n.contains('volaille') ||
+        n.contains('charcuterie')) {
+      return Icons.kebab_dining;
+    }
+    if (n.contains('conserve')) {
+      return Icons.inventory_2;
+    }
+    if (n.contains('céréal') || n.contains('grain') || n.contains('riz')) {
+      return Icons.grass;
+    }
+    if (n.contains('légume')) {
+      return Icons.eco;
+    }
+    if (n.contains('tubercule') || n.contains('igname')) {
+      return Icons.spa;
+    }
+    if (n.contains('fruit')) {
+      return Icons.local_florist;
+    }
+    if (n.contains('œuf')) {
+      return Icons.egg_alt;
+    }
+    if (n.contains('eau') || n.contains('boisson')) {
+      return Icons.local_drink;
+    }
+    if (n.contains('épice') || n.contains('sauce') || n.contains('huile')) {
+      return Icons.water_drop;
+    }
     return Icons.category;
+  }
+
+  int get _cartCount =>
+      _cart.values.fold(0, (total, line) => total + line.quantity);
+
+  int get _cartAmount => _cart.values
+      .fold(0, (total, line) => total + line.product.price * line.quantity);
+
+  void _addToCart(Product product, int quantity) {
+    final existing = _cart[product.id]?.quantity ?? 0;
+    if (existing + quantity > 100) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('La quantité maximale par produit est de 100.')),
+      );
+      return;
+    }
+    setState(() {
+      _cart = {
+        ..._cart,
+        product.id:
+            ProductOrderItem(product: product, quantity: existing + quantity),
+      };
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content: Text('${product.name} ajouté au panier.'),
+          duration: const Duration(seconds: 2)),
+    );
+  }
+
+  Future<void> _openCart() async {
+    if (_cart.isEmpty) return;
+    final items = await showModalBottomSheet<List<ProductOrderItem>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _CartSheet(
+        initialItems: _cart,
+        onChanged: (items) => setState(() => _cart = items),
+      ),
+    );
+    if (items == null || !mounted) return;
+
+    final created = await Navigator.of(context).push<Delivery>(
+      MaterialPageRoute(builder: (_) => NewDeliveryScreen(items: items)),
+    );
+    if (created == null || !mounted) return;
+
+    setState(() {
+      _cart.removeWhere((id, _) => items.any((item) => item.product.id == id));
+    });
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => DeliveryDetailScreen(deliveryId: created.id)));
   }
 
   @override
@@ -165,7 +244,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
     final grid = _ProductGrid(
       future: _products,
       icon: cat.icon,
-      color: cat.color,
+      onAdd: _addToCart,
       onRefresh: () async {
         setState(_load);
         await Future.wait([
@@ -193,8 +272,12 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                 filled: true,
                 fillColor: AppColors.surface,
                 contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none),
               ),
             ),
           ),
@@ -203,7 +286,11 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _VerticalTabs(tabs: _tabs, selected: _tab, color: cat.color, onSelect: _select),
+                      _VerticalTabs(
+                          tabs: _tabs,
+                          selected: _tab,
+                          color: cat.color,
+                          onSelect: _select),
                       Expanded(child: grid),
                     ],
                   )
@@ -211,6 +298,17 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: _cart.isEmpty
+          ? null
+          : SafeArea(
+              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: ElevatedButton.icon(
+                onPressed: _openCart,
+                icon: const Icon(Icons.shopping_cart_outlined),
+                label: Text(
+                    '$_cartCount article(s) · ${formatFcfa(_cartAmount)} · Voir le panier'),
+              ),
+            ),
     );
   }
 }
@@ -222,15 +320,20 @@ class _VerticalTabs extends StatelessWidget {
   final Color color;
   final ValueChanged<int> onSelect;
 
-  const _VerticalTabs({required this.tabs, required this.selected, required this.color, required this.onSelect});
+  const _VerticalTabs(
+      {required this.tabs,
+      required this.selected,
+      required this.color,
+      required this.onSelect});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 92,
+      width: 104,
       color: AppColors.surface,
       child: ListView.builder(
-        padding: EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
+        padding:
+            EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
         itemCount: tabs.length,
         itemBuilder: (context, i) {
           final tab = tabs[i];
@@ -242,22 +345,28 @@ class _VerticalTabs extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
               decoration: BoxDecoration(
                 color: active ? AppColors.card : Colors.transparent,
-                border: Border(left: BorderSide(color: active ? color : Colors.transparent, width: 4)),
+                border: Border(
+                    left: BorderSide(
+                        color: active ? color : Colors.transparent, width: 4)),
               ),
               child: Column(
                 children: [
-                  Icon(tab.icon, color: active ? color : AppColors.textSecondary, size: 24),
+                  Icon(tab.icon,
+                      color: active ? color : AppColors.textSecondary,
+                      size: 24),
                   const SizedBox(height: 6),
                   Text(
                     tab.label,
                     textAlign: TextAlign.center,
-                    maxLines: 3,
+                    maxLines: 4,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.2,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? AppColors.textPrimary : AppColors.textSecondary,
+                      color: active
+                          ? AppColors.textPrimary
+                          : AppColors.textSecondary,
                     ),
                   ),
                 ],
@@ -273,16 +382,16 @@ class _VerticalTabs extends StatelessWidget {
 class _ProductGrid extends StatelessWidget {
   final Future<List<Product>> future;
   final IconData icon;
-  final Color color;
   final Future<void> Function() onRefresh;
   final VoidCallback onRetry;
+  final void Function(Product, int) onAdd;
 
   const _ProductGrid({
     required this.future,
     required this.icon,
-    required this.color,
     required this.onRefresh,
     required this.onRetry,
+    required this.onAdd,
   });
 
   @override
@@ -299,7 +408,8 @@ class _ProductGrid extends StatelessWidget {
               crossAxisSpacing: 10,
               mainAxisSpacing: 10,
               childAspectRatio: 0.7,
-              children: List.generate(6, (_) => const Skeleton(height: 200, radius: 16)),
+              children: List.generate(
+                  6, (_) => const Skeleton(height: 200, radius: 16)),
             );
           }
           if (snapshot.hasError) {
@@ -307,8 +417,10 @@ class _ProductGrid extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(32),
                 child: Column(children: [
-                  Text(PagedLoader.messageOf(snapshot.error), textAlign: TextAlign.center),
-                  TextButton(onPressed: onRetry, child: const Text('Réessayer')),
+                  Text(PagedLoader.messageOf(snapshot.error),
+                      textAlign: TextAlign.center),
+                  TextButton(
+                      onPressed: onRetry, child: const Text('Réessayer')),
                 ]),
               ),
             ]);
@@ -316,11 +428,15 @@ class _ProductGrid extends StatelessWidget {
           final products = snapshot.data!;
           if (products.isEmpty) {
             return ListView(children: const [
-              Padding(padding: EdgeInsets.all(48), child: Center(child: Text('Aucun produit ici pour le moment.'))),
+              Padding(
+                  padding: EdgeInsets.all(48),
+                  child:
+                      Center(child: Text('Aucun produit ici pour le moment.'))),
             ]);
           }
           return GridView.builder(
-            padding: EdgeInsets.fromLTRB(12, 4, 12, 16 + MediaQuery.paddingOf(context).bottom),
+            padding: EdgeInsets.fromLTRB(
+                12, 4, 12, 16 + MediaQuery.paddingOf(context).bottom),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
               crossAxisSpacing: 10,
@@ -331,7 +447,13 @@ class _ProductGrid extends StatelessWidget {
             itemBuilder: (context, i) => _ProductCard(
               product: products[i],
               icon: icon,
-              onTap: () => showProductSheet(context, products[i], color: color),
+              onTap: () async {
+                final quantity = await showProductSheet(context, products[i]);
+                if (quantity != null && context.mounted) {
+                  onAdd(products[i], quantity);
+                }
+              },
+              onAdd: () => onAdd(products[i], 1),
             ),
           );
         },
@@ -370,8 +492,13 @@ class _PackBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(8)),
-      child: const Text('PACK', style: TextStyle(color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.w800)),
+      decoration: BoxDecoration(
+          color: AppColors.secondary, borderRadius: BorderRadius.circular(8)),
+      child: const Text('PACK',
+          style: TextStyle(
+              color: AppColors.primary,
+              fontSize: 11,
+              fontWeight: FontWeight.w800)),
     );
   }
 }
@@ -380,8 +507,13 @@ class _ProductCard extends StatelessWidget {
   final Product product;
   final IconData icon;
   final VoidCallback onTap;
+  final VoidCallback onAdd;
 
-  const _ProductCard({required this.product, required this.icon, required this.onTap});
+  const _ProductCard(
+      {required this.product,
+      required this.icon,
+      required this.onTap,
+      required this.onAdd});
 
   @override
   Widget build(BuildContext context) {
@@ -401,8 +533,11 @@ class _ProductCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _ProductImage(url: product.imageUrl, icon: product.isPack ? Icons.card_giftcard : icon),
-                  if (product.isPack) const Positioned(left: 8, top: 8, child: _PackBadge()),
+                  _ProductImage(
+                      url: product.imageUrl,
+                      icon: product.isPack ? Icons.card_giftcard : icon),
+                  if (product.isPack)
+                    const Positioned(left: 8, top: 8, child: _PackBadge()),
                 ],
               ),
             ),
@@ -415,7 +550,8 @@ class _ProductCard extends StatelessWidget {
                     product.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600, height: 1.2),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, height: 1.2),
                   ),
                   const SizedBox(height: 4),
                   Row(
@@ -425,24 +561,37 @@ class _ProductCard extends StatelessWidget {
                           TextSpan(children: [
                             TextSpan(
                               // Format court sur les petites cartes : « 2 000 F ».
-                              text: formatFcfa(product.price).replaceAll('FCFA', 'F'),
-                              style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                              text: formatFcfa(product.price)
+                                  .replaceAll('FCFA', 'F'),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary),
                             ),
                             if (product.unit != null)
                               TextSpan(
                                 text: ' /${product.unit}',
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.textSecondary),
                               ),
                           ]),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(9)),
-                        child: const Icon(Icons.add, size: 18, color: AppColors.onPrimary),
+                      Material(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(9),
+                        child: InkWell(
+                          onTap: onAdd,
+                          borderRadius: BorderRadius.circular(9),
+                          child: const SizedBox(
+                            width: 32,
+                            height: 32,
+                            child: Icon(Icons.add,
+                                size: 18, color: AppColors.onPrimary),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -482,33 +631,46 @@ class _ProductSheetState extends State<_ProductSheet> {
             if (p.imageUrl != null)
               ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: SizedBox(height: 180, child: _ProductImage(url: p.imageUrl, icon: Icons.image)),
+                child: SizedBox(
+                    height: 180,
+                    child: _ProductImage(url: p.imageUrl, icon: Icons.image)),
               ),
             const SizedBox(height: 12),
             Row(
               children: [
-                if (p.isPack) const Padding(padding: EdgeInsets.only(right: 8), child: _PackBadge()),
-                Expanded(child: Text(p.name, style: Theme.of(context).textTheme.headlineSmall)),
+                if (p.isPack)
+                  const Padding(
+                      padding: EdgeInsets.only(right: 8), child: _PackBadge()),
+                Expanded(
+                    child: Text(p.name,
+                        style: Theme.of(context).textTheme.headlineSmall)),
               ],
             ),
-            if (p.vendorName != null) Text(p.vendorName!, style: Theme.of(context).textTheme.bodyMedium),
+            if (p.vendorName != null)
+              Text(p.vendorName!,
+                  style: Theme.of(context).textTheme.bodyMedium),
             if (p.description != null) ...[
               const SizedBox(height: 8),
               Text(p.description!),
             ],
             if (p.isPack && p.videoUrl != null) ...[
               const SizedBox(height: 8),
-              OutlinedButton.icon(onPressed: () => openWebPage(context, p.videoUrl!), icon: const Icon(Icons.play_circle_outline), label: const Text('Voir la vidéo du pack')),
+              OutlinedButton.icon(
+                  onPressed: () => openWebPage(context, p.videoUrl!),
+                  icon: const Icon(Icons.play_circle_outline),
+                  label: const Text('Voir la vidéo du pack')),
             ],
             if (p.items.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text('Contenu du pack', style: Theme.of(context).textTheme.titleMedium),
+              Text('Contenu du pack',
+                  style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               for (final item in p.items)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Row(children: [
-                    const Icon(Icons.check_circle, size: 16, color: AppColors.success),
+                    const Icon(Icons.check_circle,
+                        size: 16, color: AppColors.success),
                     const SizedBox(width: 6),
                     Expanded(child: Text(item.name)),
                     Text(
@@ -522,30 +684,198 @@ class _ProductSheetState extends State<_ProductSheet> {
             Row(
               children: [
                 IconButton.outlined(
-                  onPressed: _quantity > 1 ? () => setState(() => _quantity--) : null,
+                  onPressed:
+                      _quantity > 1 ? () => setState(() => _quantity--) : null,
                   icon: const Icon(Icons.remove),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text('$_quantity ${p.unit ?? ''}', style: Theme.of(context).textTheme.titleMedium),
+                  child: Text('$_quantity ${p.unit ?? ''}',
+                      style: Theme.of(context).textTheme.titleMedium),
                 ),
                 IconButton.outlined(
-                  onPressed: _quantity < 100 ? () => setState(() => _quantity++) : null,
+                  onPressed: _quantity < 100
+                      ? () => setState(() => _quantity++)
+                      : null,
                   icon: const Icon(Icons.add),
                 ),
                 const Spacer(),
                 Text(formatFcfa(p.price * _quantity),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
               onPressed: () => Navigator.of(context).pop(_quantity),
-              icon: const Icon(Icons.local_shipping),
-              label: const Text('Commander et me faire livrer'),
+              icon: const Icon(Icons.add_shopping_cart),
+              label: const Text('Ajouter au panier'),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _CartSheet extends StatefulWidget {
+  final Map<int, ProductOrderItem> initialItems;
+  final ValueChanged<Map<int, ProductOrderItem>> onChanged;
+
+  const _CartSheet({required this.initialItems, required this.onChanged});
+
+  @override
+  State<_CartSheet> createState() => _CartSheetState();
+}
+
+class _CartSheetState extends State<_CartSheet> {
+  late final Map<int, ProductOrderItem> _items = Map.of(widget.initialItems);
+
+  Map<String, List<ProductOrderItem>> get _sellerGroups {
+    final groups = <String, List<ProductOrderItem>>{};
+    for (final item in _items.values) {
+      final key =
+          '${item.product.vendorName ?? 'product:${item.product.id}'}\u0000${item.product.pickupAddress}';
+      groups.putIfAbsent(key, () => []).add(item);
+    }
+    return groups;
+  }
+
+  void _update(Product product, int quantity) {
+    setState(() {
+      if (quantity <= 0) {
+        _items.remove(product.id);
+      } else {
+        _items[product.id] =
+            ProductOrderItem(product: product, quantity: quantity);
+      }
+    });
+    widget.onChanged(Map.of(_items));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = _sellerGroups.values.toList();
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.82,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Mon panier',
+                        style: Theme.of(context).textTheme.headlineSmall),
+                  ),
+                  IconButton(
+                    tooltip: 'Fermer le panier',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Text(
+                groups.length > 1
+                    ? 'Les articles de vendeurs différents se commandent séparément.'
+                    : 'Vérifiez les articles avant de continuer.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  if (groups.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(child: Text('Votre panier est vide.')),
+                    ),
+                  for (final group in groups) ...[
+                    Card(
+                      color: AppColors.card,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              group.first.product.vendorName ??
+                                  group.first.product.pickupAddress,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            for (final item in group)
+                              _CartLine(item: item, onChange: _update),
+                            const SizedBox(height: 8),
+                            ElevatedButton(
+                              onPressed: () => Navigator.of(context).pop(group),
+                              child: Text(
+                                  'Commander · ${formatFcfa(group.fold(0, (total, line) => total + line.product.price * line.quantity))}'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CartLine extends StatelessWidget {
+  final ProductOrderItem item;
+  final void Function(Product, int) onChange;
+
+  const _CartLine({required this.item, required this.onChange});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.product.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(formatFcfa(item.product.price * item.quantity),
+                    style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Diminuer la quantité',
+            onPressed: () => onChange(item.product, item.quantity - 1),
+            icon: const Icon(Icons.remove_circle_outline),
+          ),
+          Text('${item.quantity}',
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          IconButton(
+            tooltip: 'Augmenter la quantité',
+            onPressed: item.quantity < 100
+                ? () => onChange(item.product, item.quantity + 1)
+                : null,
+            icon: const Icon(Icons.add_circle_outline),
+          ),
+          IconButton(
+            tooltip: 'Retirer du panier',
+            onPressed: () => onChange(item.product, 0),
+            icon: const Icon(Icons.delete_outline),
+          ),
+        ],
       ),
     );
   }

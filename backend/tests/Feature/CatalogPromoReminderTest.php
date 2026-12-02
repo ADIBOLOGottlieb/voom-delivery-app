@@ -74,6 +74,17 @@ class CatalogPromoReminderTest extends TestCase
         $this->assertSame(6, Subcategory::where('category', 'agro')->count());
     }
 
+    public function test_special_catalog_tabs_are_available_when_empty(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->getJson('/api/v1/subcategories?category=agro')
+            ->assertOk()
+            ->assertJsonPath('data', [])
+            ->assertJsonPath('has_others', true)
+            ->assertJsonPath('has_packs', true);
+    }
+
     public function test_shopping_is_retired_and_admin_shows_food_subcategory_tabs(): void
     {
         $shopping = Product::create([
@@ -94,7 +105,17 @@ class CatalogPromoReminderTest extends TestCase
         $legumes = Subcategory::where('name', 'Légumes')->firstOrFail();
         $this->get('/admin/products')->assertOk()
             ->assertSee('Courses alimentaires')
-            ->assertSeeInOrder(['Poissons et fruits de mer', 'Légumes', 'Céréales et conserves', 'Fruits', 'Viandes', 'Packs'])
+            ->assertSeeInOrder([
+                'Poissons et fruits de mer',
+                'Légumes',
+                'Céréales',
+                'Conserves',
+                'Épices, sauce,huile',
+                'Fruits',
+                'Viandes et charcuterie',
+                'Eaux et boissons',
+                'Packs',
+            ])
             ->assertDontSee('Pagne wax')
             ->assertDontSee('Shopping');
         $this->get("/admin/products?subcategory={$legumes->id}")->assertOk()
@@ -126,7 +147,7 @@ class CatalogPromoReminderTest extends TestCase
         $this->assertStringEndsWith('/images/catalog/tomate.jpg', $tomate['image_url']);
     }
 
-    public function test_food_catalog_has_the_five_requested_tabs_plus_packs(): void
+    public function test_food_catalog_has_the_eight_requested_tabs_plus_packs(): void
     {
         // Même ordre qu'en production : catalogue, ancienne structure, puis restructuration.
         $this->seed(ProductCatalogSeeder::class);
@@ -136,7 +157,16 @@ class CatalogPromoReminderTest extends TestCase
         Sanctum::actingAs(User::factory()->create());
         $res = $this->getJson('/api/v1/subcategories?category=agro')->assertOk()->assertJsonPath('has_packs', true);
         $this->assertSame(
-            ['Poissons et fruits de mer', 'Légumes', 'Céréales et conserves', 'Fruits', 'Viandes'],
+            [
+                'Poissons et fruits de mer',
+                'Légumes',
+                'Céréales',
+                'Conserves',
+                'Épices, sauce,huile',
+                'Fruits',
+                'Viandes et charcuterie',
+                'Eaux et boissons',
+            ],
             collect($res->json('data'))->pluck('name')->all(),
         );
 
@@ -145,10 +175,10 @@ class CatalogPromoReminderTest extends TestCase
 
         $this->assertContains('Poisson fumé', $products('Poissons et fruits de mer'));
         $this->assertContains('Crevettes fraîches', $products('Poissons et fruits de mer'));
-        $this->assertContains('Poulet bicyclette', $products('Viandes'));
+        $this->assertContains('Poulet bicyclette', $products('Viandes et charcuterie'));
         $this->assertContains('Igname', $products('Légumes'));
-        $this->assertContains('Riz local étuvé', $products('Céréales et conserves'));
-        $this->assertContains("Sardines à l'huile (boîte)", $products('Céréales et conserves'));
+        $this->assertContains('Riz local étuvé', $products('Céréales'));
+        $this->assertContains("Sardines à l'huile (boîte)", $products('Conserves'));
         $this->assertContains('Mangue', $products('Fruits'));
 
         // Aucun produit alimentaire sans onglet.
@@ -159,13 +189,28 @@ class CatalogPromoReminderTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $sub = Subcategory::create(['category' => 'agro', 'name' => 'Céréales', 'position' => 0]);
-        $riz = Product::create(['category' => 'agro', 'name' => 'Riz', 'price' => 700, 'pickup_address' => 'M', 'pickup_lat' => 6.1, 'pickup_lng' => 1.2]);
+        $riz = Product::create([
+            'category' => 'agro', 'subcategory_id' => $sub->id, 'name' => 'Riz', 'price' => 700,
+            'pickup_address' => 'M', 'pickup_lat' => 6.1, 'pickup_lng' => 1.2,
+        ]);
 
-        $this->actingAs($admin)->get(route('admin.subcategories.index'))->assertOk()->assertSee('Céréales');
+        $this->actingAs($admin)->get(route('admin.subcategories.index'))
+            ->assertOk()->assertSee('Céréales')->assertSee('Supprimer')->assertSee('Enregistrer');
         $this->actingAs($admin)->put(route('admin.subcategories.update'), [
             'items' => [$sub->id => ['name' => 'Grains & céréales', 'position' => 2]],
         ])->assertSessionHasNoErrors();
         $this->assertSame('Grains & céréales', $sub->refresh()->name);
+
+        Subcategory::create(['category' => 'agro', 'name' => 'Légumes', 'position' => 3]);
+        $this->actingAs($admin)->post(route('admin.subcategories.store'), [
+            'category' => 'agro',
+            'name' => ' légumes ',
+        ])->assertSessionHasErrors('name');
+        $this->actingAs($admin)->put(route('admin.subcategories.update'), [
+            'items' => [$sub->id => ['name' => 'légumes', 'position' => 2]],
+        ])->assertSessionHasErrors("items.{$sub->id}.name");
+        $this->assertSame('Grains & céréales', $sub->refresh()->name);
+        $this->get(route('admin.subcategories.index'))->assertOk();
 
         $this->actingAs($admin)->get(route('admin.products.create', ['type' => 'pack']))->assertOk()->assertSee('Contenu du pack');
         $this->actingAs($admin)->post(route('admin.products.store'), [
@@ -183,6 +228,10 @@ class CatalogPromoReminderTest extends TestCase
             'type' => 'pack', 'category' => 'agro', 'name' => 'Vide', 'price' => 1,
             'pickup_address' => 'M', 'pickup_lat' => 6.1, 'pickup_lng' => 1.2, 'items' => [$riz->id => 0],
         ])->assertSessionHasErrors('items');
+
+        $this->actingAs($admin)->delete(route('admin.subcategories.destroy', $sub))->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('subcategories', ['id' => $sub->id]);
+        $this->assertNull($riz->refresh()->subcategory_id);
     }
 
     public function test_only_visible_promotions_are_listed_and_admin_can_push(): void

@@ -39,8 +39,15 @@ class NewDeliveryScreen extends StatefulWidget {
   final DeliveryType initialType;
   final Product? product;
   final int quantity;
+  final List<ProductOrderItem>? items;
 
-  const NewDeliveryScreen({super.key, this.initialType = DeliveryType.colis, this.product, this.quantity = 1});
+  const NewDeliveryScreen({
+    super.key,
+    this.initialType = DeliveryType.colis,
+    this.product,
+    this.quantity = 1,
+    this.items,
+  }) : assert(items == null || items.length > 0);
 
   @override
   State<NewDeliveryScreen> createState() => _NewDeliveryScreenState();
@@ -61,8 +68,12 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
 
   /// true : j'envoie (je suis au point A) ; false : je reçois (je suis au point B).
   bool _sending = true;
-  late ParcelSize _size = widget.initialType == DeliveryType.plis ? ParcelSize.small : ParcelSize.medium;
-  late bool _later = widget.product == null && widget.initialType == DeliveryType.programmee;
+  late ParcelSize _size = widget.initialType == DeliveryType.plis
+      ? ParcelSize.small
+      : ParcelSize.medium;
+  late bool _later = widget.product == null &&
+      widget.items == null &&
+      widget.initialType == DeliveryType.programmee;
   LatLng? _pickup;
   LatLng? _dropoff;
   DateTime? _scheduledAt;
@@ -80,12 +91,23 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
   final _photos = <String>[];
   static const _maxPhotos = 6;
 
-  bool get _isOrder => widget.product != null;
+  bool get _isOrder => widget.product != null || widget.items != null;
+
+  List<ProductOrderItem> get _orderItems =>
+      widget.items ??
+      (widget.product == null
+          ? const []
+          : [
+              ProductOrderItem(
+                  product: widget.product!, quantity: widget.quantity)
+            ]);
 
   /// Type envoyé au serveur : déduit de la taille et du moment choisis.
   DeliveryType get _type => _later
       ? DeliveryType.programmee
-      : (_size == ParcelSize.small && !_isOrder ? DeliveryType.plis : DeliveryType.colis);
+      : (_size == ParcelSize.small && !_isOrder
+          ? DeliveryType.plis
+          : DeliveryType.colis);
 
   @override
   void initState() {
@@ -99,13 +121,20 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) return;
       var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return;
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
       final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 12)),
+        locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 12)),
       );
       final point = LatLng(pos.latitude, pos.longitude);
-      final place = await GeocodingService().reverse(point) ?? Place(point: point, label: 'Ma position');
+      final place = await GeocodingService().reverse(point) ??
+          Place(point: point, label: 'Ma position');
       if (!mounted) return;
       setState(() {
         _here = place;
@@ -169,8 +198,12 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
       _recipientPhone.text = user.phoneNumber;
       return;
     }
-    final mine = _sending ? (_pickupName, _pickupPhone) : (_recipientName, _recipientPhone);
-    final theirs = _sending ? (_recipientName, _recipientPhone) : (_pickupName, _pickupPhone);
+    final mine = _sending
+        ? (_pickupName, _pickupPhone)
+        : (_recipientName, _recipientPhone);
+    final theirs = _sending
+        ? (_recipientName, _recipientPhone)
+        : (_pickupName, _pickupPhone);
     mine.$1.text = user.name;
     mine.$2.text = user.phoneNumber;
     if (theirs.$2.text == user.phoneNumber) {
@@ -203,7 +236,8 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
 
   /// Précise le repère (bâtiment, couleur du portail…) après le choix sur la carte.
   Future<void> _editLandmark({required bool pickup}) async {
-    final controller = TextEditingController(text: (pickup ? _pickupAddress : _dropoffAddress).text);
+    final controller = TextEditingController(
+        text: (pickup ? _pickupAddress : _dropoffAddress).text);
     final value = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -212,11 +246,16 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
           controller: controller,
           autofocus: true,
           maxLines: 2,
-          decoration: const InputDecoration(hintText: 'Quartier, rue, bâtiment, couleur du portail…'),
+          decoration: const InputDecoration(
+              hintText: 'Quartier, rue, bâtiment, couleur du portail…'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-          TextButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('OK')),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Annuler')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: const Text('OK')),
         ],
       ),
     );
@@ -243,7 +282,8 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
       helpText: 'Avant quelle heure ?',
     );
     if (time == null || !mounted) return;
-    final chosen = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    final chosen =
+        DateTime(date.year, date.month, date.day, time.hour, time.minute);
     if (chosen.isBefore(now.add(const Duration(minutes: 30)))) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Choisissez une heure au moins 30 minutes plus tard.'),
@@ -296,14 +336,17 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
     if (date == null || !mounted) return;
     final time = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(_scheduledAt ?? now.add(const Duration(hours: 1))),
+      initialTime: TimeOfDay.fromDateTime(
+          _scheduledAt ?? now.add(const Duration(hours: 1))),
       helpText: 'Heure de passage',
     );
     if (time == null || !mounted) return;
-    final chosen = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    final chosen =
+        DateTime(date.year, date.month, date.day, time.hour, time.minute);
     if (chosen.isBefore(DateTime.now().add(const Duration(minutes: 10)))) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Choisissez une heure de passage au moins 10 minutes plus tard.'),
+        content: Text(
+            'Choisissez une heure de passage au moins 10 minutes plus tard.'),
         backgroundColor: AppColors.error,
       ));
       return;
@@ -341,25 +384,34 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Passer à la programmation par photo ?'),
-          content: const Text('Vos informations saisies seront perdues, seules les photos sont gardées.'),
+          content: const Text(
+              'Vos informations saisies seront perdues, seules les photos sont gardées.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Rester ici')),
-            ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Continuer')),
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Rester ici')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Continuer')),
           ],
         ),
       );
       if (ok != true || !mounted) return;
     }
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => QuickRequestScreen(initialPhotos: List.of(_photos))),
+      MaterialPageRoute(
+          builder: (_) => QuickRequestScreen(initialPhotos: List.of(_photos))),
     );
   }
 
   /// Adresse inconnue mais photos jointes : on les envoie à l'agence, qui complète avec le client
   /// dans la discussion (même circuit que la programmation par photo).
   Future<void> _sendToAgency() async {
-    String? orNull(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
-    final contact = [orNull(_recipientName), orNull(_recipientPhone)].whereType<String>().join(' · ');
+    String? orNull(TextEditingController c) =>
+        c.text.trim().isEmpty ? null : c.text.trim();
+    final contact = [orNull(_recipientName), orNull(_recipientPhone)]
+        .whereType<String>()
+        .join(' · ');
     final message = [
       if (_pickup != null) 'Récupération : ${_pickupAddress.text.trim()}',
       if (_dropoff != null) 'Livraison : ${_dropoffAddress.text.trim()}',
@@ -372,13 +424,18 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _submitting = true);
     try {
-      final request = await context.read<DeliveryService>().createChatRequest(photoPaths: _photos, message: message);
+      final request = await context
+          .read<DeliveryService>()
+          .createChatRequest(photoPaths: _photos, message: message);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => ChatScreen(requestId: request.id, initial: request)),
+        MaterialPageRoute(
+            builder: (_) =>
+                ChatScreen(requestId: request.id, initial: request)),
       );
     } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: AppColors.error));
+      messenger.showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.error));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -388,7 +445,8 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
   Future<void> _missingAddress(String what) async {
     if (_photos.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Indiquez $what. Vous ne la connaissez pas ? Utilisez « Programmation par photo ».'),
+        content: Text(
+            'Indiquez $what. Vous ne la connaissez pas ? Utilisez « Programmation par photo ».'),
         backgroundColor: AppColors.error,
       ));
       return;
@@ -396,15 +454,20 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
     final send = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: const Icon(Icons.add_a_photo, color: AppColors.primaryDark, size: 36),
+        icon: const Icon(Icons.add_a_photo,
+            color: AppColors.primaryDark, size: 36),
         title: const Text('Adresse manquante'),
         content: Text(
           'Pour un prix immédiat, indiquez $what.\n\n'
           "Sinon, envoyez vos photos à l'agence : elle vous contacte et complète l'adresse avec vous.",
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text("Compléter l'adresse")),
-          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text("Envoyer à l'agence")),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text("Compléter l'adresse")),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text("Envoyer à l'agence")),
         ],
       ),
     );
@@ -444,29 +507,44 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
     } else {
       picked = await pickPhotosFromGallery(limit: remaining);
     }
-    if (mounted && picked.isNotEmpty) setState(() => _photos.addAll(picked.take(remaining)));
+    if (mounted && picked.isNotEmpty) {
+      setState(() => _photos.addAll(picked.take(remaining)));
+    }
   }
 
   Future<void> _submit() async {
     final messenger = ScaffoldMessenger.of(context);
-    void error(String msg) => messenger.showSnackBar(SnackBar(content: Text(msg), backgroundColor: AppColors.error));
+    void error(String msg) => messenger.showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.error));
 
-    if (!_isOrder && _pickup == null) return _missingAddress('où récupérer le colis');
-    if (_dropoff == null) return _missingAddress('où livrer le colis');
-    if (!_formKey.currentState!.validate()) return;
-    if (_later && _scheduledAt == null) return error("Choisissez le jour et l'heure de passage.");
+    if (!_isOrder && _pickup == null) {
+      return _missingAddress('où récupérer le colis');
+    }
+    if (_dropoff == null) {
+      return _missingAddress('où livrer le colis');
+    }
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+    if (_later && _scheduledAt == null) {
+      return error("Choisissez le jour et l'heure de passage.");
+    }
     final now = DateTime.now();
     if (_later && _scheduledAt!.isBefore(now.add(const Duration(minutes: 5)))) {
-      return error("L'heure de passage est dépassée : choisissez-en une nouvelle.");
+      return error(
+          "L'heure de passage est dépassée : choisissez-en une nouvelle.");
     }
-    if (_deadline != null && _deadline!.isBefore(now.add(const Duration(minutes: 30)))) {
-      return error("L'heure limite est trop proche : choisissez-la au moins 30 minutes plus tard.");
+    if (_deadline != null &&
+        _deadline!.isBefore(now.add(const Duration(minutes: 30)))) {
+      return error(
+          "L'heure limite est trop proche : choisissez-la au moins 30 minutes plus tard.");
     }
     if (_later && _deadline != null && !_deadline!.isAfter(_scheduledAt!)) {
       return error("L'heure limite doit être après l'heure de passage.");
     }
 
-    String? orNull(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    String? orNull(TextEditingController c) =>
+        c.text.trim().isEmpty ? null : c.text.trim();
     final details = orNull(_description);
     final description = [
       if (!_isOrder) 'Taille : ${_size.label} (${_size.hint.toLowerCase()})',
@@ -475,10 +553,12 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
 
     final payload = <String, dynamic>{
       'type': _type.value,
-      if (_isOrder) ...{
-        'product_id': widget.product!.id,
-        'quantity': widget.quantity,
-      } else ...{
+      if (_isOrder)
+        'items': _orderItems
+            .map((item) =>
+                {'product_id': item.product.id, 'quantity': item.quantity})
+            .toList()
+      else ...{
         'pickup_address': _pickupAddress.text.trim(),
         'pickup_lat': _pickup!.latitude,
         'pickup_lng': _pickup!.longitude,
@@ -492,8 +572,10 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
       'recipient_phone': _recipientPhone.text.trim(),
       'package_description': description.isEmpty ? null : description,
       'notes': orNull(_notes),
-      if (_later && _scheduledAt != null) 'scheduled_at': _scheduledAt!.toUtc().toIso8601String(),
-      if (_deadline != null) 'deadline_at': _deadline!.toUtc().toIso8601String(),
+      if (_later && _scheduledAt != null)
+        'scheduled_at': _scheduledAt!.toUtc().toIso8601String(),
+      if (_deadline != null)
+        'deadline_at': _deadline!.toUtc().toIso8601String(),
     };
 
     setState(() => _submitting = true);
@@ -506,7 +588,8 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
       if (mounted) setState(() => _submitting = false);
       return;
     } catch (_) {
-      error('Une erreur est survenue. Vérifiez dans Suivi avant de recommencer.');
+      error(
+          'Une erreur est survenue. Vérifiez dans Suivi avant de recommencer.');
       if (mounted) setState(() => _submitting = false);
       return;
     }
@@ -532,7 +615,8 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final product = widget.product;
+    final product = widget.product ??
+        (widget.items?.isNotEmpty == true ? widget.items!.first.product : null);
     final textTheme = Theme.of(context).textTheme;
     final otherSide = _sending || _isOrder;
 
@@ -540,7 +624,8 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
     return PopScope(
       canPop: !_submitting,
       child: Scaffold(
-        appBar: AppBar(title: Text(_isOrder ? 'Commander' : 'Envoyer un colis')),
+        appBar:
+            AppBar(title: Text(_isOrder ? 'Commander' : 'Envoyer un colis')),
         body: Form(
           key: _formKey,
           child: ListView(
@@ -555,7 +640,7 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (product != null) ...[
-                        _OrderSummary(product: product, quantity: widget.quantity),
+                        _OrderSummary(items: _orderItems),
                         const SizedBox(height: 14),
                       ] else ...[
                         _RoleSwitch(
@@ -579,8 +664,11 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
                             ? (product.vendorName ?? product.pickupAddress)
                             : (_pickup == null ? null : _pickupAddress.text),
                         placeholder: 'Où récupérer le colis ?',
-                        onTap: product != null ? null : () => _pick(pickup: true),
-                        onEdit: product != null || _pickup == null ? null : () => _editLandmark(pickup: true),
+                        onTap:
+                            product != null ? null : () => _pick(pickup: true),
+                        onEdit: product != null || _pickup == null
+                            ? null
+                            : () => _editLandmark(pickup: true),
                       ),
                       const _RouteConnector(),
                       _RouteStop(
@@ -590,14 +678,17 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
                         value: _dropoff == null ? null : _dropoffAddress.text,
                         placeholder: 'Où livrer le colis ?',
                         onTap: () => _pick(pickup: false),
-                        onEdit: _dropoff == null ? null : () => _editLandmark(pickup: false),
+                        onEdit: _dropoff == null
+                            ? null
+                            : () => _editLandmark(pickup: false),
                       ),
                     ],
                   ),
                 ),
               ),
               // Personne à l'autre bout (l'utilisateur est pré-rempli de son côté).
-              _SectionLabel(otherSide ? 'Qui reçoit le colis ?' : 'Qui remet le colis ?'),
+              _SectionLabel(
+                  otherSide ? 'Qui reçoit le colis ?' : 'Qui remet le colis ?'),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -606,7 +697,9 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
                       key: ValueKey('name-$otherSide'),
                       controller: otherSide ? _recipientName : _pickupName,
                       textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Nom', prefixIcon: Icon(Icons.person_outline)),
+                      decoration: const InputDecoration(
+                          labelText: 'Nom',
+                          prefixIcon: Icon(Icons.person_outline)),
                       validator: _required('Nom requis'),
                     ),
                   ),
@@ -616,8 +709,13 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
                       key: ValueKey('phone-$otherSide'),
                       controller: otherSide ? _recipientPhone : _pickupPhone,
                       keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(labelText: 'Numéro', prefixIcon: Icon(Icons.phone_outlined)),
-                      validator: (v) => (v ?? '').replaceAll(RegExp(r'\D'), '').length < 8 ? 'Numéro invalide' : null,
+                      decoration: const InputDecoration(
+                          labelText: 'Numéro',
+                          prefixIcon: Icon(Icons.phone_outlined)),
+                      validator: (v) =>
+                          (v ?? '').replaceAll(RegExp(r'\D'), '').length < 8
+                              ? 'Numéro invalide'
+                              : null,
                     ),
                   ),
                 ],
@@ -627,7 +725,8 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
                 Row(
                   children: [
                     for (final s in ParcelSize.values) ...[
-                      if (s != ParcelSize.values.first) const SizedBox(width: 10),
+                      if (s != ParcelSize.values.first)
+                        const SizedBox(width: 10),
                       Expanded(
                         child: _ChoiceTile(
                           icon: s.icon,
@@ -663,7 +762,9 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
                       child: _ChoiceTile(
                         icon: Icons.event_rounded,
                         title: 'Programmer',
-                        subtitle: _later && _scheduledAt != null ? formatDateTime(_scheduledAt!) : 'Jour et heure',
+                        subtitle: _later && _scheduledAt != null
+                            ? formatDateTime(_scheduledAt!)
+                            : 'Jour et heure',
                         selected: _later,
                         onTap: () async {
                           await _pickSchedule();
@@ -680,12 +781,17 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
               const _SectionLabel('Options'),
               _OptionTile(
                 icon: Icons.alarm,
-                title: _deadline == null ? 'Heure limite de livraison' : 'À livrer avant ${formatDateTime(_deadline!)}',
-                subtitle:
-                    _deadline == null ? 'Facultatif · le livreur est alerté si elle approche' : 'Touchez pour modifier',
+                title: _deadline == null
+                    ? 'Heure limite de livraison'
+                    : 'À livrer avant ${formatDateTime(_deadline!)}',
+                subtitle: _deadline == null
+                    ? 'Facultatif · le livreur est alerté si elle approche'
+                    : 'Touchez pour modifier',
                 highlighted: _deadline != null,
                 onTap: _pickDeadline,
-                onClear: _deadline == null ? null : () => setState(() => _deadline = null),
+                onClear: _deadline == null
+                    ? null
+                    : () => setState(() => _deadline = null),
               ),
               const SizedBox(height: 12),
               if (!_isOrder) ...[
@@ -714,7 +820,8 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
                   const SizedBox(width: 8),
                   Text('Photos des articles', style: textTheme.titleMedium),
                   const Spacer(),
-                  Text('${_photos.length}/$_maxPhotos · facultatif', style: textTheme.bodySmall),
+                  Text('${_photos.length}/$_maxPhotos · facultatif',
+                      style: textTheme.bodySmall),
                 ],
               ),
               const SizedBox(height: 10),
@@ -730,12 +837,22 @@ class _NewDeliveryScreenState extends State<NewDeliveryScreen> {
         // Prix et bouton toujours visibles, au-dessus de la barre de navigation du téléphone.
         bottomNavigationBar: BottomActionBar(
           summary: _isOrder
-              ? Text('Frais de livraison calculés selon la distance et ajoutés au total.', style: textTheme.bodySmall)
-              : _QuoteSummary(quote: _quote, loading: _quoting, failed: _quoteFailed, onRetry: _refreshQuote),
+              ? Text(
+                  'Frais de livraison calculés selon la distance et ajoutés au total.',
+                  style: textTheme.bodySmall)
+              : _QuoteSummary(
+                  quote: _quote,
+                  loading: _quoting,
+                  failed: _quoteFailed,
+                  onRetry: _refreshQuote),
           children: [
             ElevatedButton(
               onPressed: _submitting ? null : _submit,
-              child: _submitting ? const ButtonProgress() : Text(_isOrder ? 'Valider la commande' : 'Commander · payer ensuite'),
+              child: _submitting
+                  ? const ButtonProgress()
+                  : Text(_isOrder
+                      ? 'Valider la commande'
+                      : 'Commander · payer ensuite'),
             ),
           ],
         ),
@@ -753,24 +870,32 @@ class _RouteMap extends StatelessWidget {
   final LatLng? dropoff;
   final LatLng fallback;
 
-  const _RouteMap({required this.pickup, required this.dropoff, required this.fallback});
+  const _RouteMap(
+      {required this.pickup, required this.dropoff, required this.fallback});
 
   @override
   Widget build(BuildContext context) {
-    final points = <LatLng>[if (pickup != null) pickup!, if (dropoff != null) dropoff!];
+    final points = <LatLng>[
+      if (pickup != null) pickup!,
+      if (dropoff != null) dropoff!
+    ];
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
       child: SizedBox(
         height: 210,
         child: FlutterMap(
-          key: ValueKey(points.map((p) => '${p.latitude},${p.longitude}').join('|')),
+          key: ValueKey(
+              points.map((p) => '${p.latitude},${p.longitude}').join('|')),
           options: MapOptions(
             initialCenter: points.isEmpty ? fallback : points.first,
             initialZoom: points.isEmpty ? 12.5 : 15,
             initialCameraFit: points.length == 2
-                ? CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.fromLTRB(40, 30, 40, 60))
+                ? CameraFit.coordinates(
+                    coordinates: points,
+                    padding: const EdgeInsets.fromLTRB(40, 30, 40, 60))
                 : null,
-            interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+            interactionOptions:
+                const InteractionOptions(flags: InteractiveFlag.none),
           ),
           children: [
             osmTiles(),
@@ -809,7 +934,10 @@ class _Panel extends StatelessWidget {
         color: AppColors.card,
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
-          BoxShadow(color: AppColors.primaryDark.withValues(alpha: 0.22), blurRadius: 20, offset: const Offset(0, 8)),
+          BoxShadow(
+              color: AppColors.primaryDark.withValues(alpha: 0.22),
+              blurRadius: 20,
+              offset: const Offset(0, 8)),
         ],
       ),
       child: child,
@@ -844,11 +972,15 @@ class _RoleSwitch extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, size: 18, color: active ? AppColors.onPrimary : Colors.white70),
+                  Icon(icon,
+                      size: 18,
+                      color: active ? AppColors.onPrimary : Colors.white70),
                   const SizedBox(width: 6),
                   Text(
                     label,
-                    style: TextStyle(fontWeight: FontWeight.w700, color: active ? AppColors.onPrimary : Colors.white70),
+                    style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: active ? AppColors.onPrimary : Colors.white70),
                   ),
                 ],
               ),
@@ -860,7 +992,8 @@ class _RoleSwitch extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(22)),
+      decoration: BoxDecoration(
+          color: AppColors.secondary, borderRadius: BorderRadius.circular(22)),
       child: Row(
         children: [
           option(true, Icons.north_east_rounded, "J'envoie"),
@@ -909,7 +1042,9 @@ class _RouteStop extends StatelessWidget {
                 shape: square ? BoxShape.rectangle : BoxShape.circle,
                 borderRadius: square ? BorderRadius.circular(4) : null,
                 border: Border.all(color: AppColors.card, width: 3),
-                boxShadow: [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 4)],
+                boxShadow: [
+                  BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 4)
+                ],
               ),
             ),
             const SizedBox(width: 14),
@@ -933,9 +1068,12 @@ class _RouteStop extends StatelessWidget {
             ),
             if (onEdit != null)
               IconButton(
-                  tooltip: 'Préciser le repère', onPressed: onEdit, icon: const Icon(Icons.edit_outlined, size: 20))
+                  tooltip: 'Préciser le repère',
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 20))
             else if (onTap != null)
-              const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.textSecondary),
           ],
         ),
       ),
@@ -956,7 +1094,10 @@ class _RouteConnector extends StatelessWidget {
         children: [
           for (var i = 0; i < 3; i++)
             Container(
-                width: 2, height: 4, margin: const EdgeInsets.symmetric(vertical: 1.5), color: AppColors.textHint),
+                width: 2,
+                height: 4,
+                margin: const EdgeInsets.symmetric(vertical: 1.5),
+                color: AppColors.textHint),
         ],
       ),
     );
@@ -965,25 +1106,38 @@ class _RouteConnector extends StatelessWidget {
 
 /// Produit commandé (mode marketplace).
 class _OrderSummary extends StatelessWidget {
-  final Product product;
-  final int quantity;
+  final List<ProductOrderItem> items;
 
-  const _OrderSummary({required this.product, required this.quantity});
+  const _OrderSummary({required this.items});
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final amount = items.fold(
+        0, (total, item) => total + item.product.price * item.quantity);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const CircleAvatar(
-          backgroundColor: AppColors.primary,
-          child: Icon(Icons.shopping_basket, color: AppColors.onPrimary),
+        Row(
+          children: [
+            const CircleAvatar(
+              backgroundColor: AppColors.primary,
+              child: Icon(Icons.shopping_basket, color: AppColors.onPrimary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Text('${items.length} article(s)',
+                    style: const TextStyle(fontWeight: FontWeight.w700))),
+            Text(formatFcfa(amount),
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+          ],
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text('$quantity × ${product.name}',
-              style: const TextStyle(fontWeight: FontWeight.w700), maxLines: 2, overflow: TextOverflow.ellipsis),
-        ),
-        Text(formatFcfa(product.price * quantity), style: const TextStyle(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        for (final item in items)
+          Padding(
+            padding: const EdgeInsets.only(left: 52, top: 3),
+            child: Text('${item.quantity} × ${item.product.name}',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
       ],
     );
   }
@@ -1028,7 +1182,9 @@ class _ChoiceTile extends StatelessWidget {
         color: selected ? AppColors.primary : AppColors.card,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: selected ? AppColors.secondary : AppColors.border, width: selected ? 2 : 1),
+          side: BorderSide(
+              color: selected ? AppColors.secondary : AppColors.border,
+              width: selected ? 2 : 1),
         ),
         child: InkWell(
           onTap: onTap,
@@ -1039,13 +1195,20 @@ class _ChoiceTile extends StatelessWidget {
               children: [
                 Icon(icon, size: 26, color: AppColors.secondary),
                 const SizedBox(height: 6),
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary)),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
                   textAlign: TextAlign.center,
                   maxLines: 2,
-                  style: TextStyle(fontSize: 11.5, color: selected ? AppColors.onPrimary : AppColors.textSecondary),
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      color: selected
+                          ? AppColors.onPrimary
+                          : AppColors.textSecondary),
                 ),
               ],
             ),
@@ -1090,7 +1253,10 @@ class _OptionTile extends StatelessWidget {
         subtitle: Text(subtitle),
         trailing: onClear == null
             ? const Icon(Icons.chevron_right)
-            : IconButton(tooltip: 'Retirer', icon: const Icon(Icons.close), onPressed: onClear),
+            : IconButton(
+                tooltip: 'Retirer',
+                icon: const Icon(Icons.close),
+                onPressed: onClear),
       ),
     );
   }
@@ -1117,7 +1283,8 @@ class _PhotoProgrammingTile extends StatelessWidget {
               CircleAvatar(
                 radius: 20,
                 backgroundColor: AppColors.primary,
-                child: Icon(Icons.add_a_photo, color: AppColors.onPrimary, size: 20),
+                child: Icon(Icons.add_a_photo,
+                    color: AppColors.onPrimary, size: 20),
               ),
               SizedBox(width: 12),
               Expanded(
@@ -1125,8 +1292,12 @@ class _PhotoProgrammingTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Programmation par photo',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
-                    Text('Une simple photo du colis suffit', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15)),
+                    Text('Une simple photo du colis suffit',
+                        style: TextStyle(color: Colors.white70, fontSize: 12)),
                   ],
                 ),
               ),
@@ -1146,7 +1317,11 @@ class _QuoteSummary extends StatelessWidget {
   final bool failed;
   final VoidCallback onRetry;
 
-  const _QuoteSummary({required this.quote, required this.loading, required this.failed, required this.onRetry});
+  const _QuoteSummary(
+      {required this.quote,
+      required this.loading,
+      required this.failed,
+      required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -1155,18 +1330,24 @@ class _QuoteSummary extends StatelessWidget {
       child: Row(
         children: [
           if (loading)
-            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2))
           else if (failed)
             Expanded(
               child: InkWell(
                 onTap: onRetry,
                 child: Row(
                   children: [
-                    const Icon(Icons.refresh_rounded, size: 20, color: AppColors.error),
+                    const Icon(Icons.refresh_rounded,
+                        size: 20, color: AppColors.error),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text('Prix indisponible · toucher pour réessayer',
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium),
                     ),
                   ],
                 ),
@@ -1175,13 +1356,20 @@ class _QuoteSummary extends StatelessWidget {
           else if (quote == null)
             Expanded(
               child: Text('Indiquez départ et destination pour le prix.',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium),
             )
           else ...[
-            const Icon(Icons.route_rounded, size: 20, color: AppColors.textSecondary),
+            const Icon(Icons.route_rounded,
+                size: 20, color: AppColors.textSecondary),
             const SizedBox(width: 6),
-            Expanded(child: Text(formatKm(quote!.distanceKm), style: Theme.of(context).textTheme.bodyMedium)),
-            Text(formatFcfa(quote!.deliveryFee), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Expanded(
+                child: Text(formatKm(quote!.distanceKm),
+                    style: Theme.of(context).textTheme.bodyMedium)),
+            Text(formatFcfa(quote!.deliveryFee),
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
           ],
         ],
       ),

@@ -16,13 +16,14 @@ use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** Demandes de livraison côté client. */
 class DeliveryController extends Controller
 {
-    private const RELATIONS = ['courier', 'client', 'product', 'latestPayment', 'photos', 'deliveryRequest', 'signature'];
+    private const RELATIONS = ['courier', 'client', 'product', 'productItems', 'latestPayment', 'photos', 'deliveryRequest', 'signature'];
 
     private const MAX_PHOTOS = 6;
 
@@ -55,9 +56,12 @@ class DeliveryController extends Controller
     {
         $data = $request->validate([
             'type' => $this->typeRules(),
-            'product_id' => ['bail', 'nullable', 'integer', Rule::exists('products', 'id')->where('is_active', true)],
+            'product_id' => ['bail', 'nullable', 'integer', 'prohibits:items', Rule::exists('products', 'id')->where('is_active', true)],
             'quantity' => ['required_with:product_id', 'nullable', 'integer', 'min:1', 'max:100'],
-            'pickup_address' => ['required_without:product_id', 'nullable', 'string', 'max:255'],
+            'items' => ['nullable', 'array', 'min:1', 'prohibits:product_id'],
+            'items.*.product_id' => ['required', 'integer', 'distinct', Rule::exists('products', 'id')->where('is_active', true)],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100'],
+            'pickup_address' => ['required_without_all:product_id,items', 'nullable', 'string', 'max:255'],
             'pickup_contact_name' => ['nullable', 'string', 'max:255'],
             'pickup_contact_phone' => ['nullable', 'string', 'max:30'],
             'dropoff_address' => ['required', 'string', 'max:255'],
@@ -68,32 +72,72 @@ class DeliveryController extends Controller
             'scheduled_at' => ['nullable', 'required_if:type,programmee', 'date', 'after:now'],
             // Heure limite de livraison choisie par le client (au moins 30 min pour laisser le temps au livreur).
             'deadline_at' => ['nullable', 'date', 'after:'.now()->addMinutes(29)->toIso8601String(), $this->afterScheduledAt($request)],
-            ...$this->coordinateRules(pickupRequired: ! $request->filled('product_id')),
+            ...$this->coordinateRules(pickupRequired: ! $request->filled('product_id') && ! $request->filled('items')),
         ], $this->messages());
 
         $type = DeliveryType::from($data['type']);
         $itemsAmount = 0;
+        $orderItems = collect($data['items'] ?? []);
 
-        // Commande marketplace : le point A est le vendeur défini par l'admin (c'est lui que le livreur appelle).
         if (! empty($data['product_id'])) {
-            $product = Product::findOrFail($data['product_id']);
+            $orderItems = collect([['product_id' => $data['product_id'], 'quantity' => $data['quantity']]]);
+        }
+
+        if ($orderItems->isNotEmpty()) {
+            $products = Product::whereIn('id', $orderItems->pluck('product_id'))->where('is_active', true)->get()->keyBy('id');
+            if ($products->count() !== $orderItems->count()) {
+                throw ValidationException::withMessages(['items' => 'Un ou plusieurs produits ne sont plus disponibles.']);
+            }
+
+            $product = $products[$orderItems->first()['product_id']];
+            if ($orderItems->count() > 1 && ! $product->vendor_name) {
+                throw ValidationException::withMessages(['items' => 'Les articles de vendeurs non identifiés doivent être commandés séparément.']);
+            }
+            foreach ($orderItems->skip(1) as $item) {
+                $otherProduct = $products[$item['product_id']];
+                if ($otherProduct->pickup_address !== $product->pickup_address
+                    || $otherProduct->vendor_name !== $product->vendor_name) {
+                    throw ValidationException::withMessages(['items' => 'Les articles d’une commande doivent venir du même vendeur.']);
+                }
+            }
+
+            $data['product_id'] = $product->id;
+            $data['quantity'] = $orderItems->first()['quantity'];
             $data['pickup_address'] = $product->pickup_address;
             $data['pickup_lat'] = $product->pickup_lat;
             $data['pickup_lng'] = $product->pickup_lng;
             $data['pickup_contact_name'] = $product->vendor_name;
             $data['pickup_contact_phone'] = $product->vendor_phone;
-            $data['package_description'] ??= "{$data['quantity']} × {$product->name}";
-            $itemsAmount = $product->price * $data['quantity'];
+            $data['package_description'] ??= $orderItems->map(
+                fn ($item) => "{$item['quantity']} × ".$products[$item['product_id']]->name
+            )->implode(', ');
+            $itemsAmount = $orderItems->sum(fn ($item) => $products[$item['product_id']]->price * $item['quantity']);
         }
 
         $quote = $this->pricing->quote($type, $data['pickup_lat'], $data['pickup_lng'], $data['dropoff_lat'], $data['dropoff_lng']);
 
-        $delivery = $request->user()->deliveries()->create([
-            ...$data,
-            ...$quote,
-            'items_amount' => $itemsAmount,
-            'total_amount' => $quote['delivery_fee'] + $itemsAmount,
-        ]);
+        unset($data['items']);
+        $delivery = DB::transaction(function () use ($request, $data, $quote, $itemsAmount, $orderItems) {
+            $delivery = $request->user()->deliveries()->create([
+                ...$data,
+                ...$quote,
+                'items_amount' => $itemsAmount,
+                'total_amount' => $quote['delivery_fee'] + $itemsAmount,
+            ]);
+
+            if ($orderItems->isNotEmpty()) {
+                $products = Product::whereIn('id', $orderItems->pluck('product_id'))->get()->keyBy('id');
+                $delivery->productItems()->attach($orderItems->mapWithKeys(fn ($item) => [
+                    $item['product_id'] => [
+                        'product_name' => $products[$item['product_id']]->name,
+                        'quantity' => $item['quantity'],
+                        'unit_price' => $products[$item['product_id']]->price,
+                    ],
+                ])->all());
+            }
+
+            return $delivery;
+        });
 
         return (new DeliveryResource($delivery->load(self::RELATIONS)))
             ->response()
@@ -200,6 +244,8 @@ class DeliveryController extends Controller
             'type.not_in' => "La livraison Express n'est plus proposée : choisissez Plis, Colis ou Programmée.",
             'product_id.integer' => "Ce produit n'est plus disponible.",
             'product_id.exists' => "Ce produit n'est plus disponible.",
+            'items.*.product_id.exists' => 'Un ou plusieurs produits ne sont plus disponibles.',
+            'items.*.quantity.max' => 'La quantité ne peut pas dépasser 100.',
             'quantity.required_with' => 'Indiquez la quantité.',
             'quantity.integer' => 'La quantité doit être un nombre entier.',
             'quantity.min' => 'La quantité doit être au moins 1.',

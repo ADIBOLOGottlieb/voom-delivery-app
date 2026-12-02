@@ -76,6 +76,15 @@ class DeliveryConsistencyTest extends TestCase
         return $response;
     }
 
+    private function signatureDataUrl(): string
+    {
+        $image = UploadedFile::fake()->image('signature.png');
+        $contents = file_get_contents($image->getRealPath());
+        $this->assertNotFalse($contents);
+
+        return 'data:image/png;base64,'.base64_encode($contents);
+    }
+
     /** @return array<int, array<string, string>> data des pushes reçus par cet utilisateur */
     private function pushesTo(User $user): array
     {
@@ -103,7 +112,10 @@ class DeliveryConsistencyTest extends TestCase
 
         Sanctum::actingAs($second);
         $this->postJson("/api/v1/courier/deliveries/{$d->id}/status", ['status' => 'picked_up'])->assertOk();
-        $this->postJson("/api/v1/courier/deliveries/{$d->id}/status", ['status' => 'delivered'])->assertOk();
+        $this->postJson("/api/v1/courier/deliveries/{$d->id}/status", [
+            'status' => 'delivered',
+            'signature' => $this->signatureDataUrl(),
+        ])->assertOk();
 
         // Client : refus, confirmation, livreur (x2), récupéré, livré — toujours exactement {type, delivery_id}.
         $this->assertSame(array_fill(0, 6, $expected), $this->pushesTo($client));

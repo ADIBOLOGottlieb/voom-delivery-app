@@ -52,9 +52,9 @@ class CatalogController extends Controller
 
         return response()->json([
             'data' => Subcategory::where('category', $category)->orderBy('position')->orderBy('id')->get(['id', 'name']),
-            'has_packs' => Product::where('category', $category)->where('type', 'pack')->where('is_active', true)->exists(),
-            'has_others' => Product::where('category', $category)->where('type', 'product')->where('is_active', true)
-                ->whereNull('subcategory_id')->exists(),
+            // Onglets spéciaux affichés même lorsqu'ils ne contiennent encore aucun produit.
+            'has_packs' => true,
+            'has_others' => true,
         ]);
     }
 

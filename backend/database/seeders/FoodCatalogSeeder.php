@@ -8,30 +8,46 @@ use App\Models\Subcategory;
 use Illuminate\Database\Seeder;
 
 /**
- * « Courses alimentaires » (exécuté une seule fois, y compris en production) :
- * sous-onglets Poissons et fruits de mer, Légumes, Céréales et conserves, Fruits, Viandes
- * (+ Packs, affiché automatiquement en dernier dans l'app).
- * Les anciennes sous-catégories de départ sont fusionnées et leurs produits reclassés.
+ * « Courses alimentaires » : maintient les sous-catégories demandées et reclasse les produits
+ * provenant des anciennes catégories connues, sans toucher aux catégories personnalisées.
  */
 class FoodCatalogSeeder extends Seeder
 {
-    /** Sous-catégorie => mots-clés, testés dans cet ordre (« conserve » avant « poisson » pour les sardines en boîte). */
+    /** Sous-catégorie => mots-clés, testés dans cet ordre pour éviter les classements ambigus. */
     private const TARGETS = [
-        'Céréales et conserves' => ['conserve', 'boîte', 'concentr'],
+        'Conserves' => ['conserve', 'boîte', 'boite', 'concentr', 'sardine'],
         'Poissons et fruits de mer' => ['poisson', 'crevette', 'crabe', 'fruits de mer', 'tilapia', 'carpe', 'calamar'],
-        'Viandes' => ['viande', 'poulet', 'bœuf', 'boeuf', 'mouton', 'chèvre', 'porc', 'volaille', 'œuf', 'oeuf'],
+        'Viandes et charcuterie' => ['viande', 'charcuterie', 'saucisse', 'jambon', 'poulet', 'bœuf', 'boeuf', 'mouton', 'chèvre', 'porc', 'volaille', 'œuf', 'oeuf'],
+        'Eaux et boissons' => ['eau', 'boisson', 'jus', 'soda', 'limonade'],
+        'Épices, sauce,huile' => ['épice', 'epice', 'sauce', 'huile', 'poivre', 'sel', 'curry', 'gingembre', 'ail', 'vinaigre', 'moutarde', 'mayonnaise', 'miel'],
         'Fruits' => ['fruit', 'ananas', 'banane', 'mangue', 'papaye', 'orange', 'avocat', 'coco'],
         'Légumes' => ['légume', 'tomate', 'oignon', 'piment', 'gombo', 'gboma', 'adémè', 'chou', 'carotte', 'laitue',
             'tubercule', 'igname', 'manioc', 'patate', 'pomme de terre'],
+        'Céréales' => ['céréale', 'cereal', 'gari', 'farine', 'riz', 'maïs', 'mil', 'sorgho', 'fonio', 'haricot', 'soja', 'arachide'],
     ];
 
-    /** Ordre des onglets demandé par l'agence. */
-    private const ORDER = ['Poissons et fruits de mer', 'Légumes', 'Céréales et conserves', 'Fruits', 'Viandes'];
+    private const ORDER = [
+        'Poissons et fruits de mer',
+        'Légumes',
+        'Céréales',
+        'Conserves',
+        'Épices, sauce,huile',
+        'Fruits',
+        'Viandes et charcuterie',
+        'Eaux et boissons',
+    ];
 
-    /** Sous-catégories de la première version, remplacées par les nouvelles. */
-    private const LEGACY = ['Céréales & légumineuses', 'Tubercules', 'Œufs, volaille & poisson', 'Huiles & transformés'];
+    private const MANAGED_NAMES = [
+        'Céréales & légumineuses',
+        'Tubercules',
+        'Œufs, volaille & poisson',
+        'Huiles & transformés',
+        'Céréales et conserves',
+        'Viandes',
+        ...self::ORDER,
+    ];
 
-    private const DEFAULT = 'Céréales et conserves';
+    private const DEFAULT = 'Céréales';
 
     private const BE = ['Marché de Bè', 6.1365, 1.2470];
 
@@ -55,11 +71,11 @@ class FoodCatalogSeeder extends Seeder
     {
         $this->retireShopping();
 
-        if (Setting::get('food_catalog_v2')) {
+        if (Setting::get('food_catalog_v3')) {
             return;
         }
 
-        // 1. Les 5 sous-catégories, dans l'ordre demandé.
+        // Crée/réordonne les huit onglets, puis reclasse les articles des catégories standard précédentes.
         $subs = [];
         foreach (self::ORDER as $position => $name) {
             $sub = Subcategory::firstOrCreate(['category' => 'agro', 'name' => $name], ['position' => $position]);
@@ -76,17 +92,18 @@ class FoodCatalogSeeder extends Seeder
             ]);
         }
 
-        // 3. Reclasse les produits sans sous-catégorie ou rattachés à une ancienne.
-        $legacyIds = Subcategory::where('category', 'agro')->whereIn('name', self::LEGACY)->pluck('id');
+        $managedIds = Subcategory::where('category', 'agro')->whereIn('name', self::MANAGED_NAMES)->pluck('id');
         Product::where('category', 'agro')->where('type', 'product')
-            ->where(fn ($q) => $q->whereNull('subcategory_id')->orWhereIn('subcategory_id', $legacyIds))
+            ->where(fn ($q) => $q->whereNull('subcategory_id')->orWhereIn('subcategory_id', $managedIds))
             ->get()
             ->each(fn (Product $p) => $p->update(['subcategory_id' => $subs[$this->classify($p)]->id]));
 
-        // 4. Les anciennes sous-catégories, désormais vides, disparaissent.
-        Subcategory::whereIn('id', $legacyIds)->delete();
+        Subcategory::where('category', 'agro')
+            ->whereIn('name', self::MANAGED_NAMES)
+            ->whereNotIn('name', self::ORDER)
+            ->delete();
 
-        Setting::put(['food_catalog_v2' => '1']);
+        Setting::put(['food_catalog_v3' => '1']);
     }
 
     /**

@@ -43,6 +43,25 @@ class DeliveryResource extends JsonResource
                 'name' => $this->product->name,
             ] : null),
             'quantity' => $this->quantity,
+            'items' => $this->whenLoaded('productItems', function () {
+                if ($this->productItems->isNotEmpty()) {
+                    return $this->productItems->map(fn ($product) => [
+                        'product_id' => $product->id,
+                        'name' => $product->pivot->product_name,
+                        'quantity' => $product->pivot->quantity,
+                        'unit_price' => $product->pivot->unit_price,
+                        'unit' => $product->unit,
+                    ])->values();
+                }
+
+                return $this->product ? [[
+                    'product_id' => $this->product->id,
+                    'name' => $this->product->name,
+                    'quantity' => $this->quantity,
+                    'unit_price' => $this->product->price,
+                    'unit' => $this->product->unit,
+                ]] : [];
+            }),
             'photos' => $this->whenLoaded('photos', fn () => $this->photos->map(fn ($m) => $m->url())->values()),
             'request_id' => $this->whenLoaded('deliveryRequest', fn () => $this->deliveryRequest?->id),
             // Demande photo : montant à encaisser auprès du destinataire.

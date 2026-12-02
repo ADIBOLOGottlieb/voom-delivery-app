@@ -61,8 +61,18 @@ class Product {
         videoUrl: json['video_url'] as String?,
         vendorName: json['vendor_name'] as String?,
         pickupAddress: json['pickup_address'] as String,
-        items: ((json['items'] as List?) ?? const []).map((e) => PackItem.fromJson(e as Map<String, dynamic>)).toList(),
+        items: ((json['items'] as List?) ?? const [])
+            .map((e) => PackItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
+}
+
+/// Ligne du panier, à retirer chez un vendeur unique par commande.
+class ProductOrderItem {
+  final Product product;
+  final int quantity;
+
+  const ProductOrderItem({required this.product, required this.quantity});
 }
 
 /// Sous-catégorie (onglet vertical), nommée par l'admin.
@@ -84,15 +94,21 @@ class Promotion {
   final String? imageUrl;
   final Product? product;
 
-  const Promotion({required this.id, required this.title, required this.body, this.imageUrl, this.product});
+  const Promotion(
+      {required this.id,
+      required this.title,
+      required this.body,
+      this.imageUrl,
+      this.product});
 
   factory Promotion.fromJson(Map<String, dynamic> json) => Promotion(
         id: json['id'] as int,
         title: json['title'] as String,
         body: json['body'] as String,
         imageUrl: json['image_url'] as String?,
-        product:
-            json['product'] is Map<String, dynamic> ? Product.fromJson(json['product'] as Map<String, dynamic>) : null,
+        product: json['product'] is Map<String, dynamic>
+            ? Product.fromJson(json['product'] as Map<String, dynamic>)
+            : null,
       );
 }
 
@@ -102,9 +118,13 @@ class PaymentMethodInfo {
   final String label;
   final String merchantNumber;
 
-  const PaymentMethodInfo({required this.method, required this.label, required this.merchantNumber});
+  const PaymentMethodInfo(
+      {required this.method,
+      required this.label,
+      required this.merchantNumber});
 
-  factory PaymentMethodInfo.fromJson(Map<String, dynamic> json) => PaymentMethodInfo(
+  factory PaymentMethodInfo.fromJson(Map<String, dynamic> json) =>
+      PaymentMethodInfo(
         method: json['method'] as String,
         label: json['label'] as String,
         merchantNumber: json['merchant_number'] as String,

@@ -87,6 +87,15 @@ class Delivery extends Model
         return $this->belongsTo(Product::class);
     }
 
+    /** Articles et prix conservés au moment de la commande. */
+    public function productItems(): BelongsToMany
+    {
+        return $this->belongsToMany(Product::class, 'delivery_items')
+            ->withPivot(['product_name', 'quantity', 'unit_price'])
+            ->withTimestamps()
+            ->orderBy('delivery_items.id');
+    }
+
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class)->latest('id');
