@@ -22,7 +22,8 @@ Widget osmAttribution() => const Align(
           decoration: BoxDecoration(color: Color(0xB3FFFFFF)),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            child: Text('© OpenStreetMap', style: TextStyle(fontSize: 10, color: Colors.black87)),
+            child: Text('© OpenStreetMap',
+                style: TextStyle(fontSize: 10, color: Colors.black87)),
           ),
         ),
       ),
@@ -44,12 +45,35 @@ Marker pointMarker(LatLng point, String letter, Color color) => Marker(
               color: color,
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 3),
-              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))],
+              boxShadow: const [
+                BoxShadow(
+                    color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))
+              ],
             ),
-            child: Text(letter, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            child: Text(letter,
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w800)),
           ),
           Container(width: 3, height: 12, color: color),
         ],
+      ),
+    );
+
+Marker courierMarker(LatLng point) => Marker(
+      point: point,
+      width: 44,
+      height: 44,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.primary,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 3),
+          boxShadow: const [
+            BoxShadow(
+                color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))
+          ],
+        ),
+        child: const Icon(Icons.delivery_dining, color: Colors.white, size: 25),
       ),
     );
 
@@ -60,6 +84,7 @@ Marker pointMarker(LatLng point, String letter, Color color) => Marker(
 class DeliveryMap extends StatelessWidget {
   final DeliveryPoint pickup;
   final DeliveryPoint dropoff;
+  final CourierLocation? courierLocation;
   final double height;
   final bool interactive;
 
@@ -67,6 +92,7 @@ class DeliveryMap extends StatelessWidget {
     super.key,
     required this.pickup,
     required this.dropoff,
+    this.courierLocation,
     this.height = 260,
     this.interactive = false,
   });
@@ -76,14 +102,23 @@ class DeliveryMap extends StatelessWidget {
     final map = FlutterMap(
       options: MapOptions(
         initialCameraFit: CameraFit.coordinates(
-          coordinates: [pickup.latLng, dropoff.latLng],
+          coordinates: [
+            pickup.latLng,
+            dropoff.latLng,
+            if (courierLocation != null) courierLocation!.latLng,
+          ],
           padding: const EdgeInsets.all(48),
           maxZoom: 16,
         ),
         interactionOptions: InteractionOptions(
-          flags: interactive ? InteractiveFlag.all & ~InteractiveFlag.rotate : InteractiveFlag.none,
+          flags: interactive
+              ? InteractiveFlag.all & ~InteractiveFlag.rotate
+              : InteractiveFlag.none,
         ),
       ),
+      key: ValueKey(courierLocation == null
+          ? 'delivery-route'
+          : 'delivery-route-courier'),
       children: [
         osmTiles(),
         PolylineLayer(
@@ -99,6 +134,7 @@ class DeliveryMap extends StatelessWidget {
         MarkerLayer(markers: [
           pointMarker(pickup.latLng, 'A', AppColors.success),
           pointMarker(dropoff.latLng, 'B', AppColors.error),
+          if (courierLocation != null) courierMarker(courierLocation!.latLng),
         ]),
         osmAttribution(),
       ],
@@ -125,7 +161,12 @@ class DeliveryMap extends StatelessWidget {
                 ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => FullMapScreen(title: 'Carte A → B', pickup: pickup, dropoff: dropoff),
+                    builder: (_) => FullMapScreen(
+                      title: 'Carte A → B',
+                      pickup: pickup,
+                      dropoff: dropoff,
+                      courierLocation: courierLocation,
+                    ),
                   ),
                 ),
                 icon: const Icon(Icons.fullscreen),

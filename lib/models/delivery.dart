@@ -11,8 +11,8 @@ enum DeliveryType {
   final String value;
   final String label;
 
-  static DeliveryType fromValue(String value) =>
-      values.firstWhere((t) => t.value == value, orElse: () => DeliveryType.colis);
+  static DeliveryType fromValue(String value) => values
+      .firstWhere((t) => t.value == value, orElse: () => DeliveryType.colis);
 }
 
 class DeliveryStatus {
@@ -99,14 +99,36 @@ class Person {
   final String name;
   final String? phoneNumber;
   final String? vehicle;
+  final CourierLocation? location;
 
-  const Person({required this.name, this.phoneNumber, this.vehicle});
+  const Person(
+      {required this.name, this.phoneNumber, this.vehicle, this.location});
 
   static Person? fromJson(dynamic json) => json is Map<String, dynamic>
       ? Person(
           name: json['name'] as String? ?? '',
           phoneNumber: json['phone_number'] as String?,
           vehicle: json['vehicle'] as String?,
+          location: CourierLocation.fromJson(json['location']),
+        )
+      : null;
+}
+
+class CourierLocation {
+  final double lat;
+  final double lng;
+  final DateTime updatedAt;
+
+  const CourierLocation(
+      {required this.lat, required this.lng, required this.updatedAt});
+
+  LatLng get latLng => LatLng(lat, lng);
+
+  static CourierLocation? fromJson(dynamic json) => json is Map<String, dynamic>
+      ? CourierLocation(
+          lat: (json['lat'] as num).toDouble(),
+          lng: (json['lng'] as num).toDouble(),
+          updatedAt: DateTime.parse(json['updated_at'] as String).toLocal(),
         )
       : null;
 }
@@ -190,12 +212,15 @@ class Delivery {
     this.requestId,
   });
 
-  bool get isActive => status != DeliveryStatus.delivered && status != DeliveryStatus.cancelled;
+  bool get isActive =>
+      status != DeliveryStatus.delivered && status != DeliveryStatus.cancelled;
 
   /// Le serveur accepte encore des photos tant que le colis n'est pas récupéré.
-  bool get acceptsPhotos => status == DeliveryStatus.pending || status == DeliveryStatus.assigned;
+  bool get acceptsPhotos =>
+      status == DeliveryStatus.pending || status == DeliveryStatus.assigned;
 
-  static DateTime? _date(dynamic value) => value == null ? null : DateTime.parse(value as String).toLocal();
+  static DateTime? _date(dynamic value) =>
+      value == null ? null : DateTime.parse(value as String).toLocal();
 
   factory Delivery.fromJson(Map<String, dynamic> json) => Delivery(
         id: json['id'] as int,
@@ -206,7 +231,8 @@ class Delivery {
         paymentStatus: json['payment_status'] as String,
         paymentStatusLabel: json['payment_status_label'] as String,
         pickup: DeliveryPoint.fromJson(json['pickup'] as Map<String, dynamic>),
-        dropoff: DeliveryPoint.fromJson(json['dropoff'] as Map<String, dynamic>),
+        dropoff:
+            DeliveryPoint.fromJson(json['dropoff'] as Map<String, dynamic>),
         packageDescription: json['package_description'] as String?,
         notes: json['notes'] as String?,
         scheduledAt: _date(json['scheduled_at']),
@@ -220,7 +246,8 @@ class Delivery {
         client: Person.fromJson(json['client']),
         courier: Person.fromJson(json['courier']),
         latestPayment: json['latest_payment'] is Map<String, dynamic>
-            ? PaymentProof.fromJson(json['latest_payment'] as Map<String, dynamic>)
+            ? PaymentProof.fromJson(
+                json['latest_payment'] as Map<String, dynamic>)
             : null,
         canPay: json['can_pay'] as bool? ?? false,
         canCancel: json['can_cancel'] as bool? ?? false,
@@ -230,7 +257,8 @@ class Delivery {
         courierNote: json['courier_note'] as String?,
         signatureUrl: json['signature_url'] as String?,
         canReview: json['can_review'] as bool? ?? false,
-        photos: (json['photos'] as List? ?? const []).whereType<String>().toList(),
+        photos:
+            (json['photos'] as List? ?? const []).whereType<String>().toList(),
         requestId: json['request_id'] as int?,
       );
 }

@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\DeliveryStatus;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -83,6 +85,7 @@ class DeliveryResource extends JsonResource
                 'name' => $this->courier->name,
                 'phone_number' => $this->courier->phone_number,
                 'vehicle' => $this->courier->vehicle,
+                'location' => $this->courierLocationFor($request),
             ] : null),
             'latest_payment' => $this->whenLoaded('latestPayment', fn () => $this->latestPayment
                 ? new PaymentResource($this->latestPayment)
@@ -102,6 +105,31 @@ class DeliveryResource extends JsonResource
             'signature_url' => $this->signature?->url(),
             'signed_at' => $this->signed_at?->toIso8601String(),
             'can_review' => $this->status->value === 'delivered' && $this->courier_id && ! $this->review()->exists(),
+        ];
+    }
+
+    private function courierLocationFor(Request $request): ?array
+    {
+        $courier = $this->courier;
+        if (! $courier
+            || ! $request->user()?->isClient()
+            || $request->user()->id !== $this->client_id
+            || ! in_array($this->status, [DeliveryStatus::Assigned, DeliveryStatus::PickedUp], true)
+            || $courier->last_lat === null
+            || $courier->last_lng === null
+            || ! $courier->location_updated_at) {
+            return null;
+        }
+
+        $updatedAt = Carbon::parse($courier->location_updated_at);
+        if ($updatedAt->lt(now()->subMinutes(2))) {
+            return null;
+        }
+
+        return [
+            'lat' => (float) $courier->last_lat,
+            'lng' => (float) $courier->last_lng,
+            'updated_at' => $updatedAt->toIso8601String(),
         ];
     }
 }

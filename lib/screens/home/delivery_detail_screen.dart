@@ -74,7 +74,8 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     if (_loading) return;
     _loading = true;
     try {
-      final d = await context.read<DeliveryService>().getDelivery(widget.deliveryId);
+      final d =
+          await context.read<DeliveryService>().getDelivery(widget.deliveryId);
       if (mounted) {
         setState(() {
           _delivery = d;
@@ -85,7 +86,9 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
       // Échec d'une relecture en arrière-plan : on garde la dernière version connue.
       if (mounted && _delivery == null) setState(() => _error = e.message);
     } catch (e) {
-      if (mounted && _delivery == null) setState(() => _error = 'Une erreur est survenue. Réessayez.');
+      if (mounted && _delivery == null) {
+        setState(() => _error = 'Une erreur est survenue. Réessayez.');
+      }
     } finally {
       _loading = false;
     }
@@ -105,8 +108,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         title: const Text('Annuler la demande ?'),
         content: const Text('Cette action est définitive.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Non')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Oui, annuler')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Non')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Oui, annuler')),
         ],
       ),
     );
@@ -114,10 +121,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
-      final d = await context.read<DeliveryService>().cancelDelivery(_delivery!.id);
+      final d =
+          await context.read<DeliveryService>().cancelDelivery(_delivery!.id);
       if (mounted) setState(() => _delivery = d);
     } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: AppColors.error));
+      messenger.showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.error));
       // Statut probablement changé entre-temps (paiement envoyé, livreur assigné…).
       _load();
     } finally {
@@ -128,17 +137,49 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
   Future<void> _reviewCourier(Delivery d) async {
     var rating = 5;
     final comment = TextEditingController();
-    final ok = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
-      title: const Text('Évaluer le livreur'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        Wrap(spacing: 2, children: List.generate(5, (i) => IconButton(onPressed: () => refresh(() => rating = i + 1), icon: Icon(i < rating ? Icons.star : Icons.star_border, color: Colors.amber)))),
-        TextField(controller: comment, maxLines: 3, maxLength: 1000, decoration: const InputDecoration(labelText: 'Votre avis (facultatif)')),
-      ]),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Plus tard')), ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Envoyer'))],
-    )));
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+            builder: (context, refresh) => AlertDialog(
+                  title: const Text('Évaluer le livreur'),
+                  content: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Wrap(
+                        spacing: 2,
+                        children: List.generate(
+                            5,
+                            (i) => IconButton(
+                                onPressed: () => refresh(() => rating = i + 1),
+                                icon: Icon(
+                                    i < rating ? Icons.star : Icons.star_border,
+                                    color: Colors.amber)))),
+                    TextField(
+                        controller: comment,
+                        maxLines: 3,
+                        maxLength: 1000,
+                        decoration: const InputDecoration(
+                            labelText: 'Votre avis (facultatif)')),
+                  ]),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Plus tard')),
+                    ElevatedButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Envoyer'))
+                  ],
+                )));
     if (ok == true && mounted) {
-      try { await context.read<DeliveryService>().reviewCourier(d.id, rating, comment.text.trim()); await _load(); }
-      on ApiException catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message))); }
+      try {
+        await context
+            .read<DeliveryService>()
+            .reviewCourier(d.id, rating, comment.text.trim());
+        await _load();
+      } on ApiException catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(e.message)));
+        }
+      }
     }
     comment.dispose();
   }
@@ -175,7 +216,8 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         backgroundColor: AppColors.success,
       ));
     } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: AppColors.error));
+      messenger.showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.error));
     } catch (_) {
       messenger.showSnackBar(const SnackBar(
         content: Text("La photo n'a pas pu être envoyée. Réessayez."),
@@ -200,7 +242,8 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                       : Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(_error!, style: const TextStyle(color: AppColors.error)),
+                            Text(_error!,
+                                style: const TextStyle(color: AppColors.error)),
                             TextButton(
                               onPressed: () {
                                 setState(() => _error = null);
@@ -220,27 +263,59 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                       Wrap(spacing: 8, runSpacing: 8, children: [
                         StatusChip.delivery(d),
                         StatusChip.payment(d),
-                        StatusChip(label: d.type.label, color: AppColors.secondary),
+                        StatusChip(
+                            label: d.type.label, color: AppColors.secondary),
                       ]),
                       const SizedBox(height: 16),
                       _PaymentBanner(delivery: d, supportPhone: _supportPhone),
                       const SizedBox(height: 16),
-                      DeliveryMap(pickup: d.pickup, dropoff: d.dropoff, height: 220),
+                      DeliveryMap(
+                        pickup: d.pickup,
+                        dropoff: d.dropoff,
+                        courierLocation:
+                            d.isActive ? d.courier?.location : null,
+                        height: 220,
+                      ),
+                      if (d.courier != null && d.isActive)
+                        Card(
+                          child: ListTile(
+                            leading: const Icon(Icons.my_location,
+                                color: AppColors.primary),
+                            title: Text(d.courier!.location == null
+                                ? 'Position du livreur indisponible'
+                                : 'Position du livreur'),
+                            subtitle: Text(d.courier!.location == null
+                                ? 'Elle apparaîtra dès que le livreur partagera une position récente.'
+                                : 'Mise à jour : ${formatDateTime(d.courier!.location!.updatedAt)}'),
+                          ),
+                        ),
                       const SizedBox(height: 16),
-                      _PointTile(letter: 'A', color: AppColors.success, title: 'Récupération', point: d.pickup),
-                      _PointTile(letter: 'B', color: AppColors.error, title: 'Destination', point: d.dropoff),
-                      if (d.photos.isNotEmpty || d.acceptsPhotos) _photosCard(d),
+                      _PointTile(
+                          letter: 'A',
+                          color: AppColors.success,
+                          title: 'Récupération',
+                          point: d.pickup),
+                      _PointTile(
+                          letter: 'B',
+                          color: AppColors.error,
+                          title: 'Destination',
+                          point: d.dropoff),
+                      if (d.photos.isNotEmpty || d.acceptsPhotos)
+                        _photosCard(d),
                       if (d.requestId != null)
                         Card(
                           child: ListTile(
                             leading: const CircleAvatar(
                               backgroundColor: AppColors.primary,
-                              child: Icon(Icons.forum_outlined, color: AppColors.onPrimary),
+                              child: Icon(Icons.forum_outlined,
+                                  color: AppColors.onPrimary),
                             ),
                             title: const Text("Discussion avec l'agence"),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(builder: (_) => ChatScreen(requestId: d.requestId!)),
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      ChatScreen(requestId: d.requestId!)),
                             ),
                           ),
                         ),
@@ -249,15 +324,18 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                           child: ListTile(
                             leading: const CircleAvatar(
                               backgroundColor: AppColors.secondary,
-                              child: Icon(Icons.delivery_dining, color: AppColors.primary),
+                              child: Icon(Icons.delivery_dining,
+                                  color: AppColors.primary),
                             ),
                             title: Text('Livreur : ${d.courier!.name}'),
                             subtitle: Text(d.courier!.vehicle ?? ''),
                             trailing: d.courier!.phoneNumber == null
                                 ? null
                                 : IconButton(
-                                    icon: const Icon(Icons.call, color: AppColors.success),
-                                    onPressed: () => callPhone(context, d.courier!.phoneNumber!),
+                                    icon: const Icon(Icons.call,
+                                        color: AppColors.success),
+                                    onPressed: () => callPhone(
+                                        context, d.courier!.phoneNumber!),
                                   ),
                           ),
                         ),
@@ -266,41 +344,65 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                           padding: const EdgeInsets.all(16),
                           child: Column(
                             children: [
-                              if (d.packageDescription != null) _Row('Contenu', d.packageDescription!),
-                              if (d.scheduledAt != null) _Row('Programmée', formatDateTime(d.scheduledAt!)),
-                              if (d.deadlineAt != null) _Row('À livrer avant', formatDateTime(d.deadlineAt!)),
+                              if (d.packageDescription != null)
+                                _Row('Contenu', d.packageDescription!),
+                              if (d.scheduledAt != null)
+                                _Row('Programmée',
+                                    formatDateTime(d.scheduledAt!)),
+                              if (d.deadlineAt != null)
+                                _Row('À livrer avant',
+                                    formatDateTime(d.deadlineAt!)),
                               _Row('Distance estimée', formatKm(d.distanceKm)),
-                              _Row('Frais de livraison', formatFcfa(d.deliveryFee)),
-                              if (d.itemsAmount > 0) _Row('Articles', formatFcfa(d.itemsAmount)),
+                              _Row('Frais de livraison',
+                                  formatFcfa(d.deliveryFee)),
+                              if (d.itemsAmount > 0)
+                                _Row('Articles', formatFcfa(d.itemsAmount)),
                               if (d.parcelAmount != null)
-                                _Row('À encaisser auprès du destinataire', formatFcfa(d.parcelAmount!)),
+                                _Row('À encaisser auprès du destinataire',
+                                    formatFcfa(d.parcelAmount!)),
                               const Divider(),
-                              _Row('Total', formatFcfa(d.totalAmount), bold: true),
+                              _Row('Total', formatFcfa(d.totalAmount),
+                                  bold: true),
                               _Row('Créée le', formatDateTime(d.createdAt)),
-                              if (d.deliveredAt != null) _Row('Livrée le', formatDateTime(d.deliveredAt!)),
-                              if (d.cancelReason != null) _Row('Annulation', d.cancelReason!),
+                              if (d.deliveredAt != null)
+                                _Row('Livrée le',
+                                    formatDateTime(d.deliveredAt!)),
+                              if (d.cancelReason != null)
+                                _Row('Annulation', d.cancelReason!),
                             ],
                           ),
                         ),
                       ),
-                      if (d.canReview) Card(child: ListTile(leading: const Icon(Icons.star_rate, color: Colors.amber), title: const Text('Votre livraison est terminée'), subtitle: const Text('Notez votre livreur'), trailing: const Icon(Icons.chevron_right), onTap: () => _reviewCourier(d))),
+                      if (d.canReview)
+                        Card(
+                            child: ListTile(
+                                leading: const Icon(Icons.star_rate,
+                                    color: Colors.amber),
+                                title:
+                                    const Text('Votre livraison est terminée'),
+                                subtitle: const Text('Notez votre livreur'),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _reviewCourier(d))),
                     ],
                   ),
                 )),
-      bottomNavigationBar: d == null || !(d.canPay || d.canCancel) ? null : _actions(d),
+      bottomNavigationBar:
+          d == null || !(d.canPay || d.canCancel) ? null : _actions(d),
     );
   }
 
   /// Photos des articles, avec ajout possible tant que le colis n'est pas récupéré.
   Widget _photosCard(Delivery d) {
-    final canAdd = d.acceptsPhotos && d.photos.length < DeliveryDetailScreen.maxPhotos;
+    final canAdd =
+        d.acceptsPhotos && d.photos.length < DeliveryDetailScreen.maxPhotos;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Photos des articles', style: Theme.of(context).textTheme.titleMedium),
+            Text('Photos des articles',
+                style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             if (d.photos.isNotEmpty)
               PhotoStrip(urls: d.photos)
@@ -315,7 +417,10 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
                   child: Row(children: [
-                    SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                    SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2)),
                     SizedBox(width: 10),
                     Text('Envoi des photos…'),
                   ]),
@@ -385,8 +490,10 @@ class _PaymentBanner extends StatelessWidget {
   static (Color, String)? message(Delivery d) {
     if (d.status == DeliveryStatus.cancelled) return null;
     final progress = switch (d.status) {
-      DeliveryStatus.assigned => 'Un livreur est en route vers le point de récupération.',
-      DeliveryStatus.pickedUp => 'Votre colis est en route vers la destination.',
+      DeliveryStatus.assigned =>
+        'Un livreur est en route vers le point de récupération.',
+      DeliveryStatus.pickedUp =>
+        'Votre colis est en route vers la destination.',
       DeliveryStatus.delivered => 'Colis livré.',
       _ => 'Un livreur va être assigné.',
     };
@@ -398,13 +505,19 @@ class _PaymentBanner extends StatelessWidget {
                   "La demande ne peut plus être annulée depuis l'application : contactez l'agence si besoin."
               : "Preuve de paiement reçue. L'agence vérifie la transaction."
         ),
-      PaymentStatus.verified => (AppColors.success, 'Paiement confirmé. $progress'),
+      PaymentStatus.verified => (
+          AppColors.success,
+          'Paiement confirmé. $progress'
+        ),
       PaymentStatus.rejected => (
           AppColors.error,
           'Paiement refusé${d.latestPayment?.rejectionReason != null ? ' : ${d.latestPayment!.rejectionReason}' : ''}. Renvoyez une preuve valide.'
         ),
       _ => d.isActive
-          ? (AppColors.info, 'Payez ${formatFcfa(d.totalAmount)} par Flooz ou Mixx by Yas pour confirmer la demande.')
+          ? (
+              AppColors.info,
+              'Payez ${formatFcfa(d.totalAmount)} par Flooz ou Mixx by Yas pour confirmer la demande.'
+            )
           : null,
     };
   }
@@ -415,8 +528,10 @@ class _PaymentBanner extends StatelessWidget {
     final content = message(d);
     if (content == null) return const SizedBox.shrink();
     final (color, text) = content;
-    final showCall =
-        supportPhone != null && d.paymentStatus == PaymentStatus.submitted && d.isActive && !d.canCancel;
+    final showCall = supportPhone != null &&
+        d.paymentStatus == PaymentStatus.submitted &&
+        d.isActive &&
+        !d.canCancel;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -450,7 +565,11 @@ class _PointTile extends StatelessWidget {
   final String title;
   final DeliveryPoint point;
 
-  const _PointTile({required this.letter, required this.color, required this.title, required this.point});
+  const _PointTile(
+      {required this.letter,
+      required this.color,
+      required this.title,
+      required this.point});
 
   @override
   Widget build(BuildContext context) {
@@ -458,10 +577,14 @@ class _PointTile extends StatelessWidget {
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: color,
-          child: Text(letter, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          child: Text(letter,
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold)),
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text([point.address, point.contactName, point.contactPhone].whereType<String>().join('\n')),
+        subtitle: Text([point.address, point.contactName, point.contactPhone]
+            .whereType<String>()
+            .join('\n')),
         isThreeLine: true,
       ),
     );
@@ -477,13 +600,17 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.normal, fontSize: bold ? 16 : 14);
+    final style = TextStyle(
+        fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+        fontSize: bold ? 16 : 14);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(label, style: Theme.of(context).textTheme.bodyMedium)),
+          Expanded(
+              child:
+                  Text(label, style: Theme.of(context).textTheme.bodyMedium)),
           const SizedBox(width: 12),
           Flexible(child: Text(value, style: style, textAlign: TextAlign.end)),
         ],

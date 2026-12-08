@@ -18,8 +18,20 @@ Map<String, dynamic> _delivery([Map<String, dynamic> extra = const {}]) => {
       'status_label': 'En attente',
       'payment_status': 'submitted',
       'payment_status_label': 'En vérification',
-      'pickup': {'address': 'Bè', 'lat': 6.13, 'lng': 1.24, 'contact_name': null, 'contact_phone': null},
-      'dropoff': {'address': 'Kégué', 'lat': 6.16, 'lng': 1.26, 'contact_name': 'Yao', 'contact_phone': '+22893'},
+      'pickup': {
+        'address': 'Bè',
+        'lat': 6.13,
+        'lng': 1.24,
+        'contact_name': null,
+        'contact_phone': null
+      },
+      'dropoff': {
+        'address': 'Kégué',
+        'lat': 6.16,
+        'lng': 1.26,
+        'contact_name': 'Yao',
+        'contact_phone': '+22893'
+      },
       'distance_km': 3.5,
       'delivery_fee': 1500,
       'items_amount': 0,
@@ -40,7 +52,9 @@ Map<String, dynamic> _userJson() => {
 
 void main() {
   group('Delivery.fromJson', () {
-    test('accepte un paiement sans référence de transaction (transaction_ref null)', () {
+    test(
+        'accepte un paiement sans référence de transaction (transaction_ref null)',
+        () {
       final d = Delivery.fromJson(_delivery({
         'latest_payment': {
           'id': 3,
@@ -61,14 +75,23 @@ void main() {
     });
 
     test('lit parcel_amount (montant à encaisser) et le tolère absent', () {
-      expect(Delivery.fromJson(_delivery({'parcel_amount': 12000})).parcelAmount, 12000);
-      expect(Delivery.fromJson(_delivery({'parcel_amount': null})).parcelAmount, isNull);
+      expect(
+          Delivery.fromJson(_delivery({'parcel_amount': 12000})).parcelAmount,
+          12000);
+      expect(Delivery.fromJson(_delivery({'parcel_amount': null})).parcelAmount,
+          isNull);
       expect(Delivery.fromJson(_delivery()).parcelAmount, isNull);
     });
 
     test('contact de récupération absent ou vide : null', () {
       final d = Delivery.fromJson(_delivery({
-        'pickup': {'address': 'Marché', 'lat': 6.1, 'lng': 1.2, 'contact_name': '', 'contact_phone': '  '},
+        'pickup': {
+          'address': 'Marché',
+          'lat': 6.1,
+          'lng': 1.2,
+          'contact_name': '',
+          'contact_phone': '  '
+        },
       }));
       expect(d.pickup.contactPhone, isNull);
       expect(d.pickup.contactName, isNull);
@@ -76,14 +99,42 @@ void main() {
 
     test('photos acceptées seulement avant la récupération du colis', () {
       expect(Delivery.fromJson(_delivery()).acceptsPhotos, isTrue);
-      expect(Delivery.fromJson(_delivery({'status': 'assigned'})).acceptsPhotos, isTrue);
-      expect(Delivery.fromJson(_delivery({'status': 'picked_up'})).acceptsPhotos, isFalse);
+      expect(Delivery.fromJson(_delivery({'status': 'assigned'})).acceptsPhotos,
+          isTrue);
+      expect(
+          Delivery.fromJson(_delivery({'status': 'picked_up'})).acceptsPhotos,
+          isFalse);
+    });
+
+    test('lit la position récente du livreur lorsqu’elle est fournie', () {
+      final delivery = Delivery.fromJson(_delivery({
+        'courier': {
+          'name': 'Kossi',
+          'location': {
+            'lat': 6.14,
+            'lng': 1.23,
+            'updated_at': '2026-10-14T08:00:00+00:00'
+          },
+        },
+      }));
+
+      expect(delivery.courier?.location?.lat, 6.14);
+      expect(delivery.courier?.location?.lng, 1.23);
+      expect(delivery.courier?.location?.latLng.latitude, 6.14);
+      expect(delivery.courier?.location?.updatedAt,
+          DateTime.parse('2026-10-14T08:00:00+00:00').toLocal());
+      expect(Delivery.fromJson(_delivery()).courier?.location, isNull);
     });
   });
 
   test('PaymentInfo lit support_phone et le tolère absent', () {
-    expect(PaymentInfo.fromJson({'methods': [], 'support_phone': '+228 90 11 22 33'}).supportPhone, '+228 90 11 22 33');
-    expect(PaymentInfo.fromJson({'methods': [], 'support_phone': ''}).supportPhone, isNull);
+    expect(
+        PaymentInfo.fromJson(
+            {'methods': [], 'support_phone': '+228 90 11 22 33'}).supportPhone,
+        '+228 90 11 22 33');
+    expect(
+        PaymentInfo.fromJson({'methods': [], 'support_phone': ''}).supportPhone,
+        isNull);
     expect(PaymentInfo.fromJson({'methods': []}).supportPhone, isNull);
   });
 
@@ -98,12 +149,15 @@ void main() {
     );
     expect(page.items, hasLength(1));
     expect(page.hasMore, isTrue);
-    expect(PagedApi.parsePage({'data': []}, Delivery.fromJson, page: 1).hasMore, isFalse);
+    expect(PagedApi.parsePage({'data': []}, Delivery.fromJson, page: 1).hasMore,
+        isFalse);
   });
 
   group('ApiClient messages', () {
     Future<ApiException> errorFor(int status, Map<String, dynamic> body) async {
-      final api = ApiClient(httpClient: MockClient((_) async => http.Response(jsonEncode(body), status)));
+      final api = ApiClient(
+          httpClient:
+              MockClient((_) async => http.Response(jsonEncode(body), status)));
       try {
         await api.get('/x');
       } on ApiException catch (e) {
@@ -123,23 +177,28 @@ void main() {
     });
 
     test('429 en français affiché tel quel', () async {
-      final e = await errorFor(429, {'message': 'Trop de tentatives. Réessayez dans 5 minutes.'});
+      final e = await errorFor(
+          429, {'message': 'Trop de tentatives. Réessayez dans 5 minutes.'});
       expect(e.message, 'Trop de tentatives. Réessayez dans 5 minutes.');
     });
 
-    test('message Laravel par défaut remplacé par le message du code HTTP', () async {
+    test('message Laravel par défaut remplacé par le message du code HTTP',
+        () async {
       final e = await errorFor(401, {'message': 'Unauthenticated.'});
       expect(e.message, 'Session expirée. Reconnectez-vous.');
     });
   });
 
   group('AuthService session expirée', () {
-    test('un 401 sur une session ouverte signale « session expirée »', () async {
+    test('un 401 sur une session ouverte signale « session expirée »',
+        () async {
       FlutterSecureStorage.setMockInitialValues({
         'auth_token': 't0k',
         'user_data': jsonEncode(_userJson()),
       });
-      final api = ApiClient(httpClient: MockClient((_) async => http.Response('{"message":"Unauthenticated."}', 401)));
+      final api = ApiClient(
+          httpClient: MockClient((_) async =>
+              http.Response('{"message":"Unauthenticated."}', 401)));
       final auth = AuthService(api);
       await auth.init();
       // Laisse le rafraîchissement du profil (/me → 401) se terminer.
@@ -151,15 +210,17 @@ void main() {
       expect(auth.consumeSessionExpired(), isFalse);
     });
 
-    test('une déconnexion volontaire ne signale pas de session expirée', () async {
+    test('une déconnexion volontaire ne signale pas de session expirée',
+        () async {
       FlutterSecureStorage.setMockInitialValues({
         'auth_token': 't0k',
         'user_data': jsonEncode(_userJson()),
       });
       final api = ApiClient(
-        httpClient: MockClient((request) async => request.url.path.endsWith('/me')
-            ? http.Response(jsonEncode({'data': _userJson()}), 200)
-            : http.Response('{"message":"Unauthenticated."}', 401)),
+        httpClient: MockClient((request) async =>
+            request.url.path.endsWith('/me')
+                ? http.Response(jsonEncode({'data': _userJson()}), 200)
+                : http.Response('{"message":"Unauthenticated."}', 401)),
       );
       final auth = AuthService(api);
       await auth.init();
@@ -169,17 +230,20 @@ void main() {
       expect(auth.sessionExpired, isFalse);
     });
 
-    test('connexion : le jeton est enregistré et la session restaurable', () async {
+    test('connexion : le jeton est enregistré et la session restaurable',
+        () async {
       FlutterSecureStorage.setMockInitialValues({});
       final api = ApiClient(
-        httpClient: MockClient((_) async => http.Response(jsonEncode({'token': 'abc', 'user': _userJson()}), 200)),
+        httpClient: MockClient((_) async => http.Response(
+            jsonEncode({'token': 'abc', 'user': _userJson()}), 200)),
       );
       final auth = AuthService(api);
       await auth.login(login: '+22890000001', password: 'secret');
       expect(auth.isAuthenticated, isTrue);
       expect(api.token, 'abc');
 
-      final restored = AuthService(ApiClient(httpClient: MockClient((_) async => http.Response('{}', 500))));
+      final restored = AuthService(ApiClient(
+          httpClient: MockClient((_) async => http.Response('{}', 500))));
       await restored.init();
       expect(restored.isAuthenticated, isTrue);
     });

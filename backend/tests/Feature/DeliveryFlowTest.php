@@ -168,6 +168,39 @@ class DeliveryFlowTest extends TestCase
         $this->actingAs($owner)->get('/admin')->assertForbidden();
     }
 
+    public function test_client_only_sees_a_recent_courier_location_for_an_active_owned_delivery(): void
+    {
+        $client = User::factory()->create();
+        $courier = User::factory()->courier()->create([
+            'last_lat' => 6.14,
+            'last_lng' => 1.23,
+            'location_updated_at' => now(),
+        ]);
+
+        Sanctum::actingAs($client);
+        $id = $this->postJson('/api/v1/deliveries', $this->deliveryPayload())->json('data.id');
+        Delivery::findOrFail($id)->forceFill([
+            'courier_id' => $courier->id,
+            'status' => 'assigned',
+        ])->save();
+
+        $this->getJson("/api/v1/deliveries/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.courier.location.lat', 6.14)
+            ->assertJsonPath('data.courier.location.lng', 1.23);
+
+        $courier->forceFill(['location_updated_at' => now()->subMinutes(3)])->save();
+        $this->getJson("/api/v1/deliveries/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.courier.location', null);
+
+        Delivery::findOrFail($id)->forceFill(['status' => 'delivered'])->save();
+        $courier->forceFill(['location_updated_at' => now()])->save();
+        $this->getJson("/api/v1/deliveries/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.courier.location', null);
+    }
+
     public function test_marketplace_order_uses_vendor_location_and_adds_items_amount(): void
     {
         $product = Product::create([
