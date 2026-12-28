@@ -12,22 +12,30 @@ import 'package:voom_delivery_app/services/delivery_service.dart';
 void main() {
   testWidgets('ajout rapide au panier et modification de la quantité',
       (tester) async {
+    Map<String, dynamic>? requestedProducts;
     final api = ApiClient(
       httpClient: MockClient((request) async {
         if (request.url.path.endsWith('/subcategories')) {
           return http.Response(
-            jsonEncode({'data': [], 'has_packs': false, 'has_others': false}),
+            jsonEncode({
+              'data': [
+                {'id': 4, 'name': 'Légumes'},
+              ],
+              'has_packs': false,
+              'has_others': false,
+            }),
             200,
             headers: {'content-type': 'application/json'},
           );
         }
+        requestedProducts = request.url.queryParameters;
         return http.Response(
           jsonEncode({
             'data': [
               {
                 'id': 12,
                 'category': 'agro',
-                'subcategory_id': null,
+                'subcategory_id': 4,
                 'type': 'product',
                 'name': 'Tomate fraîche',
                 'price': 500,
@@ -54,6 +62,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    expect(find.text('Tout'), findsNothing);
+    expect(find.text('Légumes'), findsOneWidget);
+    expect(requestedProducts?['subcategory_id'], '4');
 
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();

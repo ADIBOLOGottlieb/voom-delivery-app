@@ -64,13 +64,13 @@ class ProductCatalogScreen extends StatefulWidget {
 }
 
 class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
-  List<_Tab> _tabs = const [_Tab('Tout', Icons.apps)];
+  List<_Tab> _tabs = const [];
 
   /// Onglets reçus du serveur au moins une fois (sinon on les redemande au rafraîchissement).
   bool _tabsLoaded = false;
   bool _tabsLoading = false;
   int _tab = 0;
-  late Future<List<Product>> _products;
+  Future<List<Product>> _products = Future.value(const <Product>[]);
   String _search = '';
   Timer? _debounce;
   Map<int, ProductOrderItem> _cart = {};
@@ -80,8 +80,12 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
-    if (_vertical) _loadTabs();
+    if (_vertical) {
+      _loadTabs();
+    } else {
+      _tabs = const [_Tab('Tout', Icons.apps)];
+      _load();
+    }
   }
 
   @override
@@ -100,9 +104,8 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
       if (!mounted) return;
       setState(() {
         _tabsLoaded = true;
-        // Sous-onglets nommés par l'admin, « Autres produits », puis « Packs » en dernier.
+        // En alimentaire, afficher directement les catégories, sans onglet global « Tout ».
         _tabs = [
-          const _Tab('Tout', Icons.apps),
           for (final s in tabs.subcategories)
             _Tab(s.name, _iconFor(s.name), subcategoryId: s.id),
           if (tabs.hasOthers)
@@ -111,15 +114,21 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
           if (tabs.hasPacks)
             const _Tab('Packs', Icons.card_giftcard, packs: true),
         ];
+        _tab = 0;
+        _load();
       });
     } catch (_) {
-      // Sans onglets, le catalogue reste utilisable (« Tout ») ; nouvel essai au prochain rafraîchissement.
+      // Les catégories restent vides ; nouvel essai au prochain rafraîchissement.
     } finally {
       _tabsLoading = false;
     }
   }
 
   void _load() {
+    if (_tabs.isEmpty) {
+      _products = Future.value(const <Product>[]);
+      return;
+    }
     final tab = _tabs[_tab.clamp(0, _tabs.length - 1)];
     _products = context.read<DeliveryService>().products(
           category: widget.category.value,
